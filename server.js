@@ -10,6 +10,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 const MAX_PLAYERS = 8;
 const HOST_GRACE_MS = 60_000;
+const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 1000;
+const MSG_PER_SEC = 60; // joystick sends ~20/s, button mashing ~15/s
 const COLORS = ['#ff5a5f', '#ffb400', '#00c2a8', '#3d8bfd', '#b45cff', '#ff7ac6', '#7ed957', '#ff8c42'];
 const LANGS = ['en', 'ms'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -76,6 +78,7 @@ function handle(ws, msg) {
       // Reclaim an existing room after a reconnect, otherwise create one.
       let r = msg.code && rooms.get(msg.code);
       if (!r || r.hostKey !== msg.key) {
+        if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', error: 'busy' });
         r = { code: newCode(), hostKey: crypto.randomUUID(), players: new Map(), game: null, leader: null, lang: 'en' };
         rooms.set(r.code, r);
       }
@@ -194,7 +197,11 @@ async function serveHttp(req, res) {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       return res.end('Not found');
     }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-cache',
+    });
     res.end(data);
   });
 }
@@ -209,8 +216,16 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 wss.on('connection', (ws) => {
   ws.alive = true;
+  ws.tokens = MSG_PER_SEC;
+  ws.refill = Date.now();
   ws.on('pong', () => (ws.alive = true));
   ws.on('message', (raw) => {
+    // Drop messages from a client that floods the server.
+    const now = Date.now();
+    ws.tokens = Math.min(MSG_PER_SEC, ws.tokens + ((now - ws.refill) / 1000) * MSG_PER_SEC);
+    ws.refill = now;
+    if (ws.tokens < 1) return;
+    ws.tokens--;
     let msg;
     try {
       msg = JSON.parse(raw);

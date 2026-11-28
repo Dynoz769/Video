@@ -16,6 +16,25 @@ The server prints two addresses:
 
 The phones and the TV must be on the same Wi-Fi network. The first player to join gets the 👑 and picks the game from their phone. You can also click a game on the TV.
 
+## Put it online
+
+The game needs a server that keeps WebSocket connections open, so static hosts like GitHub Pages won't work. Any Node or Docker host will.
+
+### Render (free plan)
+
+1. Sign in at [render.com](https://render.com) with GitHub and allow it to see this repository.
+2. Open **https://render.com/deploy?repo=https://github.com/Dynoz769/Video** and click **Apply**. Render reads `render.yaml` and builds the site.
+3. When it shows **Live**, open `https://<your-app>.onrender.com/tv` on the TV. Phones scan the QR code; they can be on any network.
+
+The free plan sleeps after 15 minutes with no visitors, and the first visit after that takes about a minute to wake it. A paid plan stays awake.
+
+### Other hosts
+
+- **Docker** (Railway, Fly.io, a VPS): the `Dockerfile` builds a small image that listens on `PORT` (default 3000).
+- **Any Node host:** run `npm ci --omit=dev` then `npm start`. Health check: `/health`.
+
+Limits for a public server: up to 1000 rooms at once (change with the `MAX_ROOMS` environment variable) and 60 messages per second per connection. Rooms are kept in memory, so a restart or redeploy closes every room.
+
 ## Languages
 
 English and Bahasa Melayu. Use the **EN | BM** switch on the TV; every phone in the room follows the TV's language. A first-time visitor whose device is set to Malay gets BM automatically. All text lives in `public/i18n.js`.

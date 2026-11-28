@@ -42,6 +42,7 @@ function connect() {
   ws.onopen = () => {
     retry = 0;
     $('offline').classList.add('hidden');
+    $('offline').textContent = t('reconnecting');
     wsSend({ t: 'host', code: load('sp-code'), key: load('sp-key'), lang: I18N.lang });
   };
   ws.onclose = () => {
@@ -61,6 +62,10 @@ function onMessage(m) {
       showRoom();
       break;
     }
+    case 'error':
+      $('offline').textContent = t(`err_${m.error}`);
+      $('offline').classList.remove('hidden');
+      break;
     case 'players':
       players = m.players;
       renderRoster();

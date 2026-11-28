@@ -3,7 +3,16 @@
   "version": "0.1.0",
   "description": "Party games on a TV, phones as controllers",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "test": "node test/e2e.js" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/e2e.js"
+  },
   "license": "MIT",
-  "dependencies": { "qrcode": "^1.5.4", "ws": "^8.18.0" }
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
 }
