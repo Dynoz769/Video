@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Paddle Duel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); background: #0b0a16; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+    .hud { position: fixed; top: 3vh; left: 3vw; pointer-events: none; }
+    .hud h1 { margin: 0; font-size: 1.6em; }
+    .overlay { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(11, 10, 22, 0.75); }
+    .overlay .big { font-size: 8vmin; font-weight: 700; }
+    .overlay .sub { font-size: 1.3em; color: var(--muted); margin-top: 1vh; }
+  </style>
+</head>
+<body>
+  <canvas id="cv"></canvas>
+  <div class="hud"><h1 id="title"></h1></div>
+  <div class="overlay" id="overlay"><div id="ov"></div></div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script>
+    I18N.add({
+      en: { pd_title: '🏓 Paddle Duel', pd_intro: 'Slide on your phone to move your paddle. Miss the ball and you lose a life ❤️', pd_side0: 'bottom', pd_side1: 'top', pd_side2: 'left', pd_side3: 'right' },
+      ms: { pd_title: '🏓 Duel Pemukul', pd_intro: 'Leret di telefon untuk gerakkan pemukul. Terlepas bola, nyawa berkurang ❤️', pd_side0: 'bawah', pd_side1: 'atas', pd_side2: 'kiri', pd_side3: 'kanan' },
+    });
+    const $ = (id) => document.getElementById(id);
+    const cv = $('cv'), ctx = cv.getContext('2d');
+    const LIVES = 5, L = 0.22, INSET = 0.035, R = 0.016, PSPEED = 2.6;
+    let W, H, A, ox, oy;
+    function resize() { W = cv.width = innerWidth * devicePixelRatio; H = cv.height = innerHeight * devicePixelRatio; A = Math.min(W, H) * 0.88; ox = (W - A) / 2; oy = (H - A) / 2; }
+    addEventListener('resize', resize); resize();
+
+    let sides = [null, null, null, null]; // side -> { pid, p, target, lives, outAt }
+    let ball = null, phase = 'intro', timers = [], last = 0, serveAt = 0, out = [];
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const pinfo = (pid) => Party.player(pid) || { name: '?', color: '#888' };
+    const alive = () => sides.filter((s) => s && s.lives > 0);
+    const overlay = (html) => { $('overlay').classList.toggle('hidden', !html); $('ov').innerHTML = html || ''; };
+
+    function padState(pid) {
+      const k = sides.findIndex((s) => s && s.pid === pid);
+      if (k < 0) return { phase: 'spectate' };
+      if (phase === 'results') return { phase, place: ranking().indexOf(pid) + 1 };
+      return { phase: sides[k].lives > 0 ? (phase === 'play' ? 'play' : 'intro') : 'out', side: k, sideName: t(`pd_side${k}`), lives: sides[k].lives };
+    }
+    const syncPads = () => Party.players.forEach((p) => Party.send(p.pid, padState(p.pid)));
+    const ranking = () => [...alive().map((s) => s.pid), ...out.slice().reverse()];
+
+    function serve() {
+      const a = Math.random() * Math.PI * 2;
+      // Avoid near-axis angles so the ball doesn't bounce straight forever.
+      const ang = a - (a % (Math.PI / 2)) + Math.PI / 4 + (Math.random() - 0.5) * 0.6;
+      ball = { x: 0.5, y: 0.5, vx: Math.cos(ang) * 0.5, vy: Math.sin(ang) * 0.5, sp: 0.5 };
+      serveAt = performance.now() + 900;
+    }
+
+    function reset() {
+      timers.forEach(clearTimeout); timers = [];
+      const list = Party.players.slice(0, 4).map((p) => p.pid);
+      sides = [null, null, null, null];
+      list.forEach((pid, i) => (sides[i] = { pid, p: 0.5, target: 0.5, lives: LIVES }));
+      out = []; phase = 'intro';
+      $('title').textContent = t('pd_title');
+      overlay(`<div class="big">${esc(t('pd_title'))}</div><div class="sub">${esc(t('pd_intro'))}</div>`);
+      serve(); syncPads();
+      later(() => { overlay(null); phase = 'play'; serve(); syncPads(); }, 3500);
+    }
+
+    // Per-side frame: "along" runs the length of the side, "d" is distance toward that side's edge (0..1).
+    const local = (k, x, y, vx, vy) => [[x, y, vx, vy], [x, 1 - y, vx, -vy], [y, 1 - x, vy, -vx], [y, x, vy, vx]][k];
+    const world = (k, va, vd) => [[va, vd], [va, -vd], [-vd, va], [vd, va]][k];
+
+    function step(now) {
+      requestAnimationFrame(step);
+      const dt = Math.min((now - last) / 1000, 0.04); last = now;
+      for (const s of sides) if (s) {
+        const d = s.target - s.p;
+        s.p += Math.sign(d) * Math.min(Math.abs(d), PSPEED * dt);
+        s.p = Math.min(1 - L / 2, Math.max(L / 2, s.p));
+      }
+      if (phase === 'play' && now > serveAt) {
+        ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+        for (let k = 0; k < 4; k++) {
+          const [along, d, , vd] = local(k, ball.x, ball.y, ball.vx, ball.vy);
+          if (vd <= 0) continue;
+          const s = sides[k], guarded = s && s.lives > 0;
+          if (!guarded && d + R >= 1) { const [vx, vy] = world(k, local(k, 0, 0, ball.vx, ball.vy)[2], -vd); ball.vx = vx; ball.vy = vy; continue; }
+          if (guarded && d + R >= 1 - INSET && d < 1 - INSET + 0.02 && Math.abs(along - s.p) < L / 2 + R) {
+            ball.sp = Math.min(1.5, ball.sp * 1.06);
+            const o = Math.max(-1, Math.min(1, (along - s.p) / (L / 2)));
+            const va = ball.sp * o * 0.75, nd = -Math.sqrt(ball.sp ** 2 - va ** 2);
+            [ball.vx, ball.vy] = world(k, va, nd);
+            Party.send(s.pid, { phase: 'hit' });
+          } else if (guarded && d > 1 + R) {
+            s.lives--;
+            Party.send(s.pid, padState(s.pid));
+            if (s.lives === 0) { out.push(s.pid); syncPads(); }
+            if (alive().length <= 1) return results();
+            serve();
+            break;
+          }
+        }
+      }
+      draw();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#14122a'; ctx.fillRect(ox, oy, A, A);
+      ctx.strokeStyle = '#2c2850'; ctx.lineWidth = 4; ctx.setLineDash([12, 12]);
+      ctx.beginPath(); ctx.moveTo(ox, oy + A / 2); ctx.lineTo(ox + A, oy + A / 2); ctx.moveTo(ox + A / 2, oy); ctx.lineTo(ox + A / 2, oy + A); ctx.stroke(); ctx.setLineDash([]);
+      for (let k = 0; k < 4; k++) {
+        const s = sides[k], guarded = s && s.lives > 0;
+        const edge = [[0, 1, 1, 1], [0, 0, 1, 0], [0, 0, 0, 1], [1, 0, 1, 1]][k];
+        ctx.strokeStyle = guarded ? pinfo(s.pid).color + '55' : '#5b5680'; ctx.lineWidth = guarded ? 4 : 10;
+        ctx.beginPath(); ctx.moveTo(ox + edge[0] * A, oy + edge[1] * A); ctx.lineTo(ox + edge[2] * A, oy + edge[3] * A); ctx.stroke();
+        if (!guarded) continue;
+        const p = pinfo(s.pid), dd = 1 - INSET;
+        const [cx, cy] = [[s.p, dd], [s.p, 1 - dd], [1 - dd, s.p], [dd, s.p]][k];
+        const horiz = k < 2, len = L * A, th = 0.022 * A;
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.roundRect(ox + cx * A - (horiz ? len : th) / 2, oy + cy * A - (horiz ? th : len) / 2, horiz ? len : th, horiz ? th : len, th / 2); ctx.fill();
+        // Name and lives just outside the arena.
+        const lx = [[0.5, 1.045], [0.5, -0.045], [-0.07, 0.5], [1.07, 0.5]][k];
+        ctx.fillStyle = '#fff'; ctx.font = `600 ${A * 0.03}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(`${p.name} ${'❤'.repeat(s.lives)}`, ox + lx[0] * A, oy + lx[1] * A);
+      }
+      if (ball) {
+        ctx.fillStyle = '#ffcc33'; ctx.beginPath(); ctx.arc(ox + ball.x * A, oy + ball.y * A, R * A, 0, 7); ctx.fill();
+      }
+    }
+    requestAnimationFrame(step);
+
+    function results() {
+      phase = 'results';
+      const w = pinfo(ranking()[0]);
+      overlay(`<div class="big">🏆 ${esc(t('wins', { name: w.name }))}</div><div class="sub">${esc(t('press_again'))}</div>`);
+      syncPads();
+    }
+
+    Party.on('init', reset);
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      const s = sides.find((x) => x && x.pid === pid);
+      if (s && typeof data.pos === 'number') s.target = Math.max(0, Math.min(1, data.pos));
+    });
+  </script>
+</body>
+</html>

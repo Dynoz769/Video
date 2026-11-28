@@ -71,17 +71,52 @@ const SHOTS = process.env.SHOTS; // optional folder for screenshots
     if (SHOTS) await tv.screenshot({ path: `${SHOTS}/tv-lobby-ms.png` });
     if (SHOTS) await b.screenshot({ path: `${SHOTS}/phone-lobby-ms.png` });
 
-    // Smoke-test the other two games load on both screens.
-    for (const id of ['steady-go', 'meteor-dodge']) {
+    // Start every other game, check both screens come alive, and try one real move where it matters.
+    const errors = [];
+    for (const p of [tv, a, b]) p.on('console', (m) => m.type() === 'error' && !/fonts\.g/.test(m.text()) && errors.push(m.text()));
+    const games = require('../public/games/games.json').map((g) => g.id).filter((id) => id !== 'turbo-tap');
+    const LOOK = /^(Look at the TV|Lihat ke TV)?$/;
+    const MOVES = {
+      'brain-clash': async (pa, pb) => {
+        for (const p of [pa, pb]) await p.locator('#grid button').first().waitFor({ timeout: 8000 });
+        await pa.locator('#grid button').nth(0).dispatchEvent('pointerdown');
+        await pb.locator('#grid button').nth(1).dispatchEvent('pointerdown');
+        await pa.locator('#score:not(.hidden)').waitFor({ timeout: 5000 });
+      },
+      'ular-tangga': async (pa) => {
+        await pa.locator('#roll:not([disabled])').waitFor({ timeout: 6000 });
+        await pa.locator('#roll').dispatchEvent('pointerdown');
+        await tv.frameLocator('#frame').locator('#dice', { hasText: /^[1-6]$/ }).waitFor({ timeout: 3000 });
+      },
+      congkak: async (pa) => {
+        await pa.locator('#holes button:not([disabled])').first().waitFor({ timeout: 6000 });
+        await pa.locator('#holes button').first().dispatchEvent('pointerdown');
+        await tv.frameLocator('#frame').locator('#p0 .n', { hasText: /^0$/ }).waitFor({ timeout: 3000 });
+      },
+      ludo: async (pa) => {
+        await pa.locator('#roll:not([disabled])').waitFor({ timeout: 6000 });
+        await pa.locator('#roll').dispatchEvent('pointerdown');
+        await tv.frameLocator('#frame').locator('#dice', { hasText: /^[1-6]$/ }).waitFor({ timeout: 3000 });
+      },
+      'hurdle-dash': async (pa) => {
+        await pa.locator('#msg', { hasText: /Lari!|Run!/ }).waitFor({ timeout: 6000 });
+        await pa.locator('#jump').dispatchEvent('pointerdown');
+      },
+    };
+    for (const id of games) {
       await a.click(`#menu .g[data-id="${id}"]`);
       await tv.waitForSelector('#stage.on');
-      await a.frameLocator('#frame').locator('#msg').filter({ hasNotText: 'Look at the TV' }).waitFor({ timeout: 6000 });
-      await tv.waitForTimeout(4500);
+      const pa = a.frameLocator('#frame'), pb = b.frameLocator('#frame');
+      await pa.locator('#msg').filter({ hasNotText: LOOK }).waitFor({ timeout: 6000 });
+      if (MOVES[id]) await MOVES[id](pa, pb);
+      else await tv.waitForTimeout(4500);
       if (SHOTS) await tv.screenshot({ path: `${SHOTS}/tv-${id}.png` });
       if (SHOTS) await a.screenshot({ path: `${SHOTS}/phone-${id}.png` });
       await tv.click('#quit');
       await a.waitForSelector('#pad.hidden', { state: 'attached' });
+      console.log('  ok', id);
     }
+    assert.deepStrictEqual(errors, [], 'no console errors');
     console.log('e2e passed');
   } catch (e) {
     console.error(e);

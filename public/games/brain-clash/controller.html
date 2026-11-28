@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; flex: 1; max-height: 70vh; }
+    .grid button { border-radius: var(--radius); color: #fff; font-size: 1.15rem; font-weight: 600; padding: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: var(--c); box-shadow: 0 6px 0 rgba(0,0,0,0.3); }
+    .grid button .shape { font-size: 2.2rem; }
+    .grid button:active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0,0,0,0.3); }
+    .grid button.off { opacity: 0.25; }
+    .grid button.mine { box-shadow: 0 0 0 4px #fff; }
+    .score { font-size: 2.4rem; font-weight: 700; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="game-root ctl">
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <div class="grid hidden" id="grid"></div>
+    <div class="score hidden" id="score"></div>
+    <div class="actions hidden" id="actions"><button class="btn" id="again" data-i18n="again"></button><button class="btn ghost" id="menu" data-i18n="menu"></button></div>
+  </div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script src="/pad.js"></script>
+  <script>
+    I18N.add({
+      en: { bc_pad_intro: 'Get ready to answer!', bc_pick: 'Pick an answer', bc_locked: 'Answer locked in 🔒', bc_right: 'Correct! +{n}', bc_wrong: 'Not this time 😅', bc_final: 'You came {place}' },
+      ms: { bc_pad_intro: 'Bersedia untuk menjawab!', bc_pick: 'Pilih jawapan', bc_locked: 'Jawapan dikunci 🔒', bc_right: 'Betul! +{n}', bc_wrong: 'Bukan kali ini 😅', bc_final: 'Anda di tempat {place}' },
+    });
+    const COLORS = ['#e8414f', '#2f7bf0', '#e6a100', '#1fb866'];
+    const SHAPES = ['▲', '◆', '●', '■'];
+    const $ = (id) => document.getElementById(id);
+    wireResults();
+    Party.on('init', () => Party.input({ hello: true }));
+    Party.on('msg', ({ data: s }) => {
+      $('grid').classList.toggle('hidden', s.phase !== 'question');
+      $('score').classList.toggle('hidden', !(s.phase === 'reveal' || s.phase === 'results'));
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      if (s.phase === 'intro') $('msg').textContent = t('bc_pad_intro');
+      if (s.phase === 'spectate') $('msg').textContent = t('spectate');
+      if (s.phase === 'question') {
+        $('msg').textContent = s.picked == null ? t('bc_pick') : t('bc_locked');
+        $('grid').innerHTML = s.answers.map((a, i) => `<button data-i="${i}" style="--c:${COLORS[i]}" class="${s.picked == null ? '' : s.picked === i ? 'mine' : 'off'}"><span class="shape">${SHAPES[i]}</span>${esc(tr(a))}</button>`).join('');
+      }
+      if (s.phase === 'reveal') {
+        $('msg').textContent = s.correct ? t('bc_right', { n: s.gain }) : t('bc_wrong');
+        $('score').textContent = s.score;
+        Party.vibrate(s.correct ? 40 : [60, 40, 60]);
+      }
+      if (s.phase === 'results') { $('msg').textContent = t('bc_final', { place: I18N.place(s.place) }); $('score').textContent = s.score; }
+    });
+    $('grid').addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('button');
+      if (!b || $('grid').querySelector('.mine')) return;
+      Party.input({ pick: +b.dataset.i });
+      Party.vibrate(20);
+    });
+  </script>
+</body>
+</html>

@@ -22,11 +22,22 @@ English and Bahasa Melayu. Use the **EN | BM** switch on the TV; every phone in 
 
 ## Games
 
-| Game | How to play |
-|---|---|
-| ⚡ Turbo Tap | Mash the button. First to 60 taps wins. |
-| 🎯 Steady… GO! | Wait for green, then tap first. Tapping early knocks you out of the round. 5 rounds. |
-| ☄️ Meteor Dodge | Steer with the joystick. Last one alive wins. |
+| | Game | Players | How to play |
+|---|---|---|---|
+| 🎉 | ⚡ Turbo Tap | 1–8 | Mash the button. First to 60 taps wins. |
+| 🎉 | 🏃 Hurdle Dash (Lari Berpagar) | 1–8 | Tap JUMP for hurdles and DUCK for bars. First to the finish wins. |
+| 🎉 | 🏓 Paddle Duel (Duel Pemukul) | 2–4 | Slide to move your paddle and guard your side. 5 lives, last one standing wins. |
+| 🎉 | ☄️ Meteor Dodge (Elak Meteor) | 1–8 | Steer with the joystick. Last one alive wins. |
+| 🎉 | 🎯 Steady… GO! (Sedia… MULA!) | 1–8 | Wait for green, then tap first. 5 rounds. |
+| 🧠 | 🧠 Brain Clash (Adu Minda) | 1–8 | 10-question quiz. Faster correct answers score more. |
+| 🎲 | 🐍 Ular Tangga | 1–6 | Snakes and ladders. Roll on your phone; first to 100 wins. |
+| 🎲 | 🥥 Congkak | 2 | Traditional seed game with relay sowing and captures. |
+| 🎲 | 🎲 Ludo | 2–4 | Roll a 6 to start, capture other pieces, bring all four home. |
+| 🤝 | 🧹 Clean Sweep (Sapu Bersih) | 1–8 | Co-op: hold SWEEP on messes for 90 seconds before the room overflows. |
+
+Players beyond a game's maximum watch that round. In turn-based games, a player who is offline or idle for 20 seconds gets an automatic move so the game keeps going.
+
+Quiz questions live in `public/games/brain-clash/questions.js`; add more in the same `{ en, ms }` format.
 
 ## How it works
 
@@ -43,8 +54,8 @@ English and Bahasa Melayu. Use the **EN | BM** switch on the TV; every phone in 
 
 ## Add a game
 
-1. Add an entry to `public/games/games.json`.
-2. Create `public/games/<id>/screen.html` and `controller.html`, and load `/i18n.js` then `/sdk.js` in both. Add the game's text to `public/i18n.js` and show it with `t('key')`.
+1. Add an entry to `public/games/games.json`, with a `cat` of `party`, `brain`, `board` or `coop`.
+2. Create `public/games/<id>/screen.html` and `controller.html`, and load `/i18n.js` then `/sdk.js` in both (controllers can also load `/pad.js` for a joystick and button helpers). Register the game's text with `I18N.add({ en: {...}, ms: {...} })` and show it with `t('key')`.
 
 ```js
 // screen.html (TV)
@@ -67,4 +78,4 @@ A new phone controller sends `{ hello: true }`, and the TV replies with the curr
 npm test   # needs Playwright with Chromium
 ```
 
-The test opens a TV and two phones, plays a full round of Turbo Tap, and checks that the other two games start.
+The test opens a TV and two phones, plays a full round of Turbo Tap, switches to Malay, then starts every other game and makes a move in the quiz and board games.

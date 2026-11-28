@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .holes { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; width: 100%; }
+    .holes button { aspect-ratio: 0.7; border-radius: 999px; background: radial-gradient(circle at 50% 35%, #6b3d1a, #3a210d); color: #ffe6c7; font-size: 1.3rem; font-weight: 700; box-shadow: 0 4px 0 #24140a; }
+    .holes button[disabled] { opacity: 0.35; }
+    .holes button:not([disabled]) { outline: 3px solid var(--accent); }
+    .arrow { color: var(--muted); }
+    .store { font-size: 1.1rem; }
+  </style>
+</head>
+<body>
+  <div class="game-root ctl">
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <div class="holes" id="holes"></div>
+    <div class="arrow" id="arrow">→ → →</div>
+    <div class="store muted" id="store"></div>
+    <div class="actions hidden" id="actions"><button class="btn" id="again" data-i18n="again"></button><button class="btn ghost" id="menu" data-i18n="menu"></button></div>
+  </div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script src="/pad.js"></script>
+  <script>
+    I18N.add({
+      en: { ck_pick: 'Pick a hole to sow from', ck_house: 'Your house: {n} seeds', ck_win: 'You win! 🏆 {a} – {b}', ck_lose: 'You lose. {a} – {b}', ck_draw_me: 'Draw! {a} – {b}' },
+      ms: { ck_pick: 'Pilih lubang untuk ditabur', ck_house: 'Rumah anda: {n} biji', ck_win: 'Anda menang! 🏆 {a} – {b}', ck_lose: 'Anda kalah. {a} – {b}', ck_draw_me: 'Seri! {a} – {b}' },
+    });
+    const $ = (id) => document.getElementById(id);
+    wireResults();
+    Party.on('init', () => Party.input({ hello: true }));
+    Party.on('msg', ({ data: s }) => {
+      const playing = s.phase === 'turn';
+      $('holes').classList.toggle('hidden', !playing);
+      $('arrow').classList.toggle('hidden', !playing);
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      $('store').textContent = playing ? t('ck_house', { n: s.store }) : '';
+      if (s.phase === 'intro') $('msg').textContent = t('get_ready');
+      if (s.phase === 'spectate') $('msg').textContent = t('seats_full');
+      if (playing) {
+        $('msg').textContent = s.mine ? t('ck_pick') : s.yours ? t('look_tv') : t('waiting_turn', { name: s.name });
+        $('holes').innerHTML = s.counts.map((n, i) => `<button data-i="${i}" ${s.mine && n ? '' : 'disabled'}>${n}</button>`).join('');
+        if (s.mine) Party.vibrate(50);
+      }
+      if (s.phase === 'results') $('msg').textContent = t({ win: 'ck_win', lose: 'ck_lose', draw: 'ck_draw_me' }[s.result], { a: s.mine, b: s.theirs });
+    });
+    $('holes').addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('button');
+      if (!b || b.disabled) return;
+      $('holes').querySelectorAll('button').forEach((x) => (x.disabled = true));
+      Party.input({ hole: +b.dataset.i });
+    });
+  </script>
+</body>
+</html>

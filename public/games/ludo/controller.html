@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .pieces { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; }
+    .pieces button { aspect-ratio: 1; border-radius: 50%; background: var(--c); color: #fff; font-size: 1.8rem; font-weight: 700; border: 4px solid #fff; box-shadow: 0 5px 0 rgba(0,0,0,0.35); }
+    .pieces button[disabled] { opacity: 0.25; }
+  </style>
+</head>
+<body>
+  <div class="game-root ctl">
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <button class="big-btn" id="roll" disabled data-i18n="roll"></button>
+    <div class="pieces hidden" id="pieces"></div>
+    <div class="actions hidden" id="actions"><button class="btn" id="again" data-i18n="again"></button><button class="btn ghost" id="menu" data-i18n="menu"></button></div>
+  </div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script src="/pad.js"></script>
+  <script>
+    I18N.add({ en: { lu_pick: 'You rolled {n}. Pick a piece:' }, ms: { lu_pick: 'Anda dapat {n}. Pilih buah:' } });
+    const $ = (id) => document.getElementById(id);
+    let color = '#888';
+    wireResults();
+    Party.on('init', ({ me }) => { color = me.color; $('roll').style.setProperty('--c', color); Party.input({ hello: true }); });
+    Party.on('msg', ({ data: s }) => {
+      const choose = s.phase === 'turn' && s.mine && s.step === 'choose';
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      $('roll').classList.toggle('hidden', choose || s.phase === 'results' || s.phase === 'spectate');
+      $('pieces').classList.toggle('hidden', !choose);
+      $('roll').disabled = !(s.phase === 'turn' && s.mine && s.step === 'roll');
+      $('roll').textContent = s.phase === 'turn' && s.step !== 'roll' && s.dice ? s.dice : t('roll');
+      if (s.phase === 'intro') $('msg').textContent = t('get_ready');
+      if (s.phase === 'spectate') $('msg').textContent = t('seats_full');
+      if (s.phase === 'turn') {
+        $('msg').textContent = choose ? t('lu_pick', { n: s.dice }) : s.mine ? t('your_turn') : s.yours ? t('look_tv') : t('waiting_turn', { name: s.name });
+        if (s.mine && s.step === 'roll') Party.vibrate(60);
+      }
+      if (choose) $('pieces').innerHTML = [0, 1, 2, 3].map((i) => `<button data-i="${i}" style="--c:${color}" ${s.movable.includes(i) ? '' : 'disabled'}>${i + 1}</button>`).join('');
+      if (s.phase === 'results') $('msg').textContent = s.place === 1 ? '🏆 ' + t('wins', { name: s.winner }) : t('you_came', { place: I18N.place(s.place) });
+    });
+    onPress($('roll'), () => { $('roll').disabled = true; Party.input({ roll: true }); });
+    $('pieces').addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('button');
+      if (!b || b.disabled) return;
+      $('pieces').querySelectorAll('button').forEach((x) => (x.disabled = true));
+      Party.input({ piece: +b.dataset.i });
+    });
+  </script>
+</body>
+</html>

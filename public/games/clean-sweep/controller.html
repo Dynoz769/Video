@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    html, body { touch-action: none; overscroll-behavior: none; }
+    #sweep { width: min(60vw, 30vh); font-size: 1.4rem; }
+    #sweep.down { transform: translateY(6px); box-shadow: 0 4px 0 rgba(0,0,0,0.35); filter: brightness(1.2); }
+  </style>
+</head>
+<body>
+  <div class="game-root ctl">
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <div class="stick" id="stick"><div class="knob"></div></div>
+    <button class="big-btn" id="sweep"></button>
+    <div class="actions hidden" id="actions"><button class="btn" id="again" data-i18n="again"></button><button class="btn ghost" id="menu" data-i18n="menu"></button></div>
+  </div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script src="/pad.js"></script>
+  <script>
+    I18N.add({
+      en: { cs_btn: '🧹 SWEEP', cs_hint: 'Move with the stick, hold SWEEP on a mess', cs_mine: 'You cleaned {n}', cs_won: 'Team wins! You cleaned {n} 🎉', cs_lost: 'Too messy! You cleaned {n}' },
+      ms: { cs_btn: '🧹 SAPU', cs_hint: 'Gerak dengan kayu bedik, tahan SAPU pada sepah', cs_mine: 'Anda bersihkan {n}', cs_won: 'Pasukan menang! Anda bersihkan {n} 🎉', cs_lost: 'Terlalu bersepah! Anda bersihkan {n}' },
+    });
+    const $ = (id) => document.getElementById(id);
+    const sweep = $('sweep');
+    wireResults();
+    Joystick($('stick'), (v) => Party.input({ v }));
+    const press = (on) => { sweep.classList.toggle('down', on); Party.input({ sweep: on }); if (on) Party.vibrate(15); };
+    sweep.addEventListener('pointerdown', (e) => { e.preventDefault(); sweep.setPointerCapture(e.pointerId); press(true); });
+    ['pointerup', 'pointercancel'].forEach((ev) => sweep.addEventListener(ev, () => press(false)));
+    let lastCount = 0;
+    Party.on('init', ({ me }) => { $('stick').style.setProperty('--c', me.color); sweep.style.setProperty('--c', me.color); Party.input({ hello: true }); });
+    Party.on('msg', ({ data: s }) => {
+      sweep.textContent = t('cs_btn');
+      const playing = s.phase === 'play' || s.phase === 'intro';
+      $('stick').classList.toggle('hidden', !playing);
+      sweep.classList.toggle('hidden', !playing);
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      if (s.phase === 'intro') $('msg').textContent = t('cs_hint');
+      if (s.phase === 'play') { $('msg').textContent = t('cs_mine', { n: s.mine }); if (s.mine > lastCount) Party.vibrate(40); lastCount = s.mine; }
+      if (s.phase === 'spectate') $('msg').textContent = t('spectate');
+      if (s.phase === 'results') { $('msg').textContent = t(s.won ? 'cs_won' : 'cs_lost', { n: s.mine }); lastCount = 0; }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ludo</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); }
+    .wrap { height: 100vh; display: flex; gap: 3vw; padding: 3vh 3vw; align-items: center; justify-content: center; }
+    canvas { width: min(92vh, 60vw); aspect-ratio: 1; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
+    .side { width: 30vw; display: flex; flex-direction: column; gap: 2vh; }
+    h1 { margin: 0; font-size: 1.8em; }
+    .status { font-size: 1.3em; min-height: 2.6em; }
+    .dice { width: 3.6em; height: 3.6em; border-radius: 18%; background: #fff; color: #222; display: grid; place-items: center; font-size: 1.6em; font-weight: 700; box-shadow: 0 6px 0 rgba(0,0,0,0.3); }
+    .dice.spin { animation: spin 0.5s ease-out; }
+    @keyframes spin { from { transform: rotate(-200deg) scale(0.6); } }
+    .plist { display: grid; gap: 1vh; }
+    .prow { display: flex; align-items: center; gap: 0.8em; background: var(--card); border-radius: var(--radius); padding: 0.4em 0.8em; border: 3px solid transparent; }
+    .prow.on { border-color: var(--accent); }
+    .prow .grow { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <canvas id="cv" width="900" height="900"></canvas>
+    <div class="side">
+      <h1>🎲 Ludo</h1>
+      <div class="status" id="status"></div>
+      <div class="dice" id="dice">🎲</div>
+      <div class="plist" id="plist"></div>
+    </div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script>
+    I18N.add({
+      en: { lu_intro: 'Roll a 6 to bring a piece out. A 6 gives another roll. Land on someone to send them home!', lu_rolled: '{name} rolled {n}', lu_nomove: '{name} rolled {n}: no move', lu_choose: '{name} is choosing a piece', lu_capture: '{name} captured a piece! Roll again.', lu_home: 'pieces home: {n}/4' },
+      ms: { lu_intro: 'Dapatkan 6 untuk keluarkan buah. 6 beri balingan lagi. Hinggap atas buah lawan untuk hantar pulang!', lu_rolled: '{name} dapat {n}', lu_nomove: '{name} dapat {n}: tiada gerakan', lu_choose: '{name} sedang memilih buah', lu_capture: '{name} menawan buah! Baling lagi.', lu_home: 'buah sampai: {n}/4' },
+    });
+    const $ = (id) => document.getElementById(id);
+    const cv = $('cv'), ctx = cv.getContext('2d'), S = cv.width / 15;
+    // Main track, clockwise, 52 cells as [col, row] on a 15x15 grid.
+    const PATH = [];
+    const run = (c, r, dc, dr, n) => { for (let k = 0; k < n; k++) PATH.push([c + dc * k, r + dr * k]); };
+    run(1, 6, 1, 0, 5); run(6, 5, 0, -1, 6); PATH.push([7, 0]); run(8, 0, 0, 1, 6); run(9, 6, 1, 0, 6); PATH.push([14, 7]);
+    run(14, 8, -1, 0, 6); run(8, 9, 0, 1, 6); PATH.push([7, 14]); run(6, 14, 0, -1, 6); run(5, 8, -1, 0, 6); PATH.push([0, 7]); PATH.push([0, 6]);
+    const START = [0, 13, 26, 39];
+    const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+    const HOMECOL = [[1, 7, 1, 0], [7, 1, 0, 1], [13, 7, -1, 0], [7, 13, 0, -1]];
+    const CENTER = [[6.35, 7], [7, 6.35], [7.65, 7], [7, 7.65]];
+    const YARD = [[0, 0], [9, 0], [9, 9], [0, 9]];
+    const AFK_MS = 20000;
+
+    let seats = [null, null, null, null], tokens = [], turn = 0, phase = 'intro', step = 'roll', dice = 0, movable = [], busy = false, timers = [], afk = null, winner = null;
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const pinfo = (pid) => Party.player(pid) || { name: '?', color: '#888', online: false };
+    const color = (s) => (seats[s] ? pinfo(seats[s]).color : '#3a355c');
+    const active = () => [0, 1, 2, 3].filter((s) => seats[s]);
+    const absOf = (s, r) => (START[s] + r) % 52;
+
+    function cellOf(s, i) {
+      const r = tokens[s][i];
+      if (r < 0) { const [x, y] = YARD[s]; return [x + 1.5 + (i % 2) * 2 + 0.5, y + 1.5 + Math.floor(i / 2) * 2 + 0.5]; }
+      if (r <= 50) { const [c, rr] = PATH[absOf(s, r)]; return [c + 0.5, rr + 0.5]; }
+      if (r <= 55) { const [c, rr, dc, dr] = HOMECOL[s]; const k = r - 51; return [c + dc * k + 0.5, rr + dr * k + 0.5]; }
+      const [c, rr] = CENTER[s]; return [c + 0.5, rr + 0.5];
+    }
+
+    function draw() {
+      ctx.fillStyle = '#f7f3ea'; ctx.fillRect(0, 0, cv.width, cv.height);
+      const cell = (c, r, fill) => { ctx.fillStyle = fill; ctx.fillRect(c * S, r * S, S, S); ctx.strokeStyle = '#c9c2b3'; ctx.lineWidth = 2; ctx.strokeRect(c * S, r * S, S, S); };
+      for (let s = 0; s < 4; s++) {
+        const [x, y] = YARD[s];
+        ctx.fillStyle = color(s); ctx.fillRect(x * S, y * S, 6 * S, 6 * S);
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect((x + 1) * S, (y + 1) * S, 4 * S, 4 * S, S * 0.6); ctx.fill();
+        for (let i = 0; i < 4; i++) { ctx.fillStyle = color(s) + '55'; ctx.beginPath(); ctx.arc((x + 2 + (i % 2) * 2) * S, (y + 2 + Math.floor(i / 2) * 2) * S, S * 0.55, 0, 7); ctx.fill(); }
+      }
+      PATH.forEach(([c, r], i) => {
+        const owner = START.indexOf(i);
+        cell(c, r, owner >= 0 ? color(owner) : '#fff');
+        if (SAFE.has(i) && owner < 0) { ctx.fillStyle = '#c9c2b3'; ctx.font = `${S * 0.6}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('★', (c + 0.5) * S, (r + 0.5) * S); }
+      });
+      for (let s = 0; s < 4; s++) { const [c, r, dc, dr] = HOMECOL[s]; for (let k = 0; k < 5; k++) cell(c + dc * k, r + dr * k, color(s)); }
+      const tri = (s, pts) => { ctx.fillStyle = color(s); ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S))); ctx.fill(); };
+      tri(0, [[6, 6], [7.5, 7.5], [6, 9]]); tri(1, [[6, 6], [9, 6], [7.5, 7.5]]); tri(2, [[9, 6], [9, 9], [7.5, 7.5]]); tri(3, [[6, 9], [9, 9], [7.5, 7.5]]);
+      // Tokens; spread out tokens that share a cell.
+      const seen = new Map();
+      for (const s of active()) for (let i = 0; i < 4; i++) {
+        const [x, y] = cellOf(s, i), key = `${x},${y}`, k = seen.get(key) || 0;
+        seen.set(key, k + 1);
+        const ox = tokens[s][i] >= 0 && k ? (k % 2 ? 0.22 : -0.22) : 0, oy = tokens[s][i] >= 0 && k > 1 ? 0.22 : 0;
+        const hot = phase === 'play' && step === 'choose' && s === turn && movable.includes(i);
+        ctx.beginPath(); ctx.arc((x + ox) * S, (y + oy) * S, S * 0.36, 0, 7);
+        ctx.fillStyle = color(s); ctx.fill();
+        ctx.lineWidth = hot ? 6 : 3; ctx.strokeStyle = hot ? '#ffcc33' : '#fff'; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = `700 ${S * 0.38}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(i + 1, (x + ox) * S, (y + oy) * S + 1);
+      }
+    }
+
+    function renderSide() {
+      $('plist').innerHTML = active().map((s) => {
+        const p = pinfo(seats[s]), home = tokens[s].filter((r) => r === 56).length;
+        return `<div class="prow ${s === turn && phase === 'play' ? 'on' : ''}" style="opacity:${p.online ? 1 : 0.4}"><div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><span class="grow">${esc(p.name)}</span><span class="muted">${esc(t('lu_home', { n: home }))}</span></div>`;
+      }).join('');
+      draw();
+    }
+
+    const score = (s) => tokens[s].reduce((a, r) => a + r + 1, 0);
+    function padState(pid) {
+      const s = seats.indexOf(pid);
+      if (s < 0) return { phase: 'spectate' };
+      if (phase === 'results') return { phase, place: active().sort((a, b) => score(b) - score(a)).indexOf(s) + 1, winner: pinfo(seats[winner]).name };
+      if (phase !== 'play') return { phase: 'intro' };
+      const mine = s === turn && !busy;
+      return { phase: 'turn', step, mine, yours: s === turn, dice, movable: mine && step === 'choose' ? movable : [], name: pinfo(seats[turn]).name };
+    }
+    const syncPads = () => Party.players.forEach((p) => Party.send(p.pid, padState(p.pid)));
+
+    function reset() {
+      timers.forEach(clearTimeout); timers = []; clearTimeout(afk);
+      const list = Party.players.slice(0, 4).map((p) => p.pid);
+      const layout = list.length === 2 ? [0, 2] : list.length === 3 ? [0, 1, 2] : [0, 1, 2, 3];
+      seats = [null, null, null, null];
+      list.forEach((pid, i) => (seats[layout[i]] = pid));
+      tokens = [0, 1, 2, 3].map(() => [-1, -1, -1, -1]);
+      turn = active()[0]; phase = 'intro'; busy = false; winner = null; step = 'roll';
+      $('status').textContent = t('lu_intro');
+      $('dice').textContent = '🎲';
+      renderSide(); syncPads();
+      later(() => { phase = 'play'; startTurn(); }, 3000);
+    }
+
+    function setAfk(fn) {
+      clearTimeout(afk);
+      afk = setTimeout(fn, pinfo(seats[turn]).online ? AFK_MS : 1500);
+    }
+
+    function startTurn() {
+      busy = false; step = 'roll'; movable = [];
+      $('status').textContent = t('turn_of', { name: pinfo(seats[turn]).name });
+      renderSide(); syncPads();
+      setAfk(roll);
+    }
+
+    function roll() {
+      if (phase !== 'play' || busy || step !== 'roll') return;
+      clearTimeout(afk);
+      dice = 1 + Math.floor(Math.random() * 6);
+      $('dice').textContent = dice;
+      $('dice').classList.remove('spin'); void $('dice').offsetWidth; $('dice').classList.add('spin');
+      movable = [0, 1, 2, 3].filter((i) => { const r = tokens[turn][i]; return r < 0 ? dice === 6 : r < 56 && r + dice <= 56; });
+      const name = pinfo(seats[turn]).name;
+      if (!movable.length) {
+        $('status').textContent = t('lu_nomove', { name, n: dice });
+        busy = true; syncPads();
+        return later(() => nextTurn(dice === 6), 1300);
+      }
+      $('status').textContent = t('lu_rolled', { name, n: dice });
+      if (movable.length === 1) { busy = true; syncPads(); return later(() => move(movable[0]), 700); }
+      step = 'choose';
+      $('status').textContent = t('lu_choose', { name });
+      renderSide(); syncPads();
+      setAfk(() => move(movable[0]));
+    }
+
+    function move(i) {
+      if (phase !== 'play' || !movable.includes(i)) return;
+      clearTimeout(afk);
+      busy = true; step = 'move'; syncPads();
+      const s = turn, from = tokens[s][i];
+      const to = from < 0 ? 0 : from + dice;
+      const walk = () => {
+        tokens[s][i] = tokens[s][i] < 0 ? 0 : tokens[s][i] + 1;
+        draw();
+        if (tokens[s][i] < to) return later(walk, 160);
+        // Capture any opponent piece on a non-safe main-track cell.
+        let captured = false;
+        if (to <= 50 && !SAFE.has(absOf(s, to))) {
+          for (const o of active()) if (o !== s) tokens[o].forEach((r, k) => {
+            if (r >= 0 && r <= 50 && absOf(o, r) === absOf(s, to)) { tokens[o][k] = -1; captured = true; }
+          });
+        }
+        if (captured) $('status').textContent = t('lu_capture', { name: pinfo(seats[s]).name });
+        renderSide();
+        if (tokens[s].every((r) => r === 56)) return finish(s);
+        later(() => nextTurn(dice === 6 || captured), captured ? 1200 : 500);
+      };
+      walk();
+    }
+
+    function nextTurn(again) {
+      if (!again) { const a = active(); turn = a[(a.indexOf(turn) + 1) % a.length]; }
+      startTurn();
+    }
+
+    function finish(s) {
+      winner = s; phase = 'results';
+      $('status').innerHTML = `🏆 ${esc(t('wins', { name: pinfo(seats[s]).name }))}<br><span class="muted">${esc(t('press_again'))}</span>`;
+      renderSide(); syncPads();
+    }
+
+    Party.on('init', reset);
+    Party.on('players', () => { renderSide(); if (phase === 'play' && !busy && !pinfo(seats[turn]).online) setAfk(step === 'roll' ? roll : () => move(movable[0])); });
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      if (seats.indexOf(pid) !== turn) return;
+      if (data.roll) roll();
+      if (data.piece >= 0 && step === 'choose') move(data.piece);
+    });
+    draw();
+  </script>
+</body>
+</html>

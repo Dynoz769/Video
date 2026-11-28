@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ular Tangga</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); }
+    .wrap { height: 100vh; display: flex; gap: 3vw; padding: 3vh 3vw; align-items: center; justify-content: center; }
+    .board { position: relative; width: min(92vh, 60vw); aspect-ratio: 1; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.5); flex: none; }
+    .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(10, 1fr); grid-template-rows: repeat(10, 1fr); }
+    .cell { display: flex; align-items: flex-start; justify-content: flex-start; padding: 3px 5px; font-size: 0.65em; font-weight: 600; color: rgba(0,0,0,0.55); }
+    svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .token { position: absolute; width: 5.2%; height: 5.2%; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 3px 6px rgba(0,0,0,0.5); transform: translate(-50%, -50%); transition: left 0.16s, top 0.16s; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 0.7em; }
+    .token.slide { transition: left 0.6s ease-in-out, top 0.6s ease-in-out; }
+    .side { width: 30vw; display: flex; flex-direction: column; gap: 2vh; }
+    h1 { margin: 0; font-size: 1.8em; }
+    .status { font-size: 1.3em; min-height: 2.6em; }
+    .dice { width: 3.6em; height: 3.6em; border-radius: 18%; background: #fff; color: #222; display: grid; place-items: center; font-size: 1.6em; font-weight: 700; box-shadow: 0 6px 0 rgba(0,0,0,0.3); }
+    .dice.spin { animation: spin 0.5s ease-out; }
+    @keyframes spin { from { transform: rotate(-200deg) scale(0.6); } }
+    .plist { display: grid; gap: 1vh; }
+    .prow { display: flex; align-items: center; gap: 0.8em; background: var(--card); border-radius: var(--radius); padding: 0.4em 0.8em; border: 3px solid transparent; }
+    .prow.on { border-color: var(--accent); }
+    .prow .grow { flex: 1; }
+    .prow b { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="board" id="board"><div class="cells" id="cells"></div><svg id="svg" viewBox="0 0 100 100"></svg></div>
+    <div class="side">
+      <h1 id="title"></h1>
+      <div class="status" id="status"></div>
+      <div class="dice" id="dice">🎲</div>
+      <div class="plist" id="plist"></div>
+    </div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script>
+    I18N.add({
+      en: { ut_title: '🐍 Snakes & Ladders', ut_intro: 'Roll the dice on your phone when it is your turn.', ut_ladder: '{name} climbs a ladder! 🪜', ut_snake: '{name} got bitten by a snake! 🐍', ut_rolled: '{name} rolled {n}', ut_over: '{name} needs exactly {n} to finish' },
+      ms: { ut_title: '🐍 Ular Tangga', ut_intro: 'Baling dadu di telefon anda apabila tiba giliran anda.', ut_ladder: '{name} naik tangga! 🪜', ut_snake: '{name} dipatuk ular! 🐍', ut_rolled: '{name} dapat {n}', ut_over: '{name} perlu tepat {n} untuk tamat' },
+    });
+    const LADDERS = { 1: 38, 4: 14, 9: 31, 21: 42, 28: 84, 36: 44, 51: 67, 71: 91, 80: 100 };
+    const SNAKES = { 16: 6, 47: 26, 49: 11, 56: 53, 62: 19, 64: 60, 87: 24, 93: 73, 95: 75, 98: 78 };
+    const MAX = 6, AFK_MS = 20000;
+    const $ = (id) => document.getElementById(id);
+    let order = [], pos = new Map(), turn = 0, phase = 'intro', busy = false, timers = [], afk = null, winner = null;
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const pinfo = (pid) => Party.player(pid) || { name: '?', color: '#888', online: false };
+    const current = () => order[turn];
+
+    function xy(n) {
+      const i = Math.max(1, n) - 1, r = Math.floor(i / 10);
+      const col = r % 2 === 0 ? i % 10 : 9 - (i % 10);
+      return [(col + 0.5) * 10, (9 - r + 0.5) * 10];
+    }
+
+    function drawBoard() {
+      const palette = ['#ffe8a3', '#ffd0c2', '#c9f0d6', '#c8dcff', '#f3d1ff'];
+      const cells = [];
+      for (let row = 0; row < 10; row++) for (let col = 0; col < 10; col++) {
+        const r = 9 - row, n = r * 10 + (r % 2 === 0 ? col : 9 - col) + 1;
+        cells.push(`<div class="cell" style="background:${palette[(row + col) % palette.length]}">${n}</div>`);
+      }
+      $('cells').innerHTML = cells.join('');
+      let svg = '';
+      for (const [a, b] of Object.entries(LADDERS)) {
+        const [x1, y1] = xy(+a), [x2, y2] = xy(b);
+        const len = Math.hypot(x2 - x1, y2 - y1), nx = ((y2 - y1) / len) * 1.6, ny = (-(x2 - x1) / len) * 1.6;
+        svg += `<line x1="${x1 + nx}" y1="${y1 + ny}" x2="${x2 + nx}" y2="${y2 + ny}" stroke="#8b5a2b" stroke-width="0.9"/><line x1="${x1 - nx}" y1="${y1 - ny}" x2="${x2 - nx}" y2="${y2 - ny}" stroke="#8b5a2b" stroke-width="0.9"/>`;
+        for (let k = 1; k < len / 4; k++) {
+          const f = (k * 4) / len, cx = x1 + (x2 - x1) * f, cy = y1 + (y2 - y1) * f;
+          svg += `<line x1="${cx + nx}" y1="${cy + ny}" x2="${cx - nx}" y2="${cy - ny}" stroke="#a8743f" stroke-width="0.7"/>`;
+        }
+      }
+      const snakeColors = ['#2e9e4f', '#d9480f', '#7048e8', '#c2255c', '#1971c2'];
+      Object.entries(SNAKES).forEach(([a, b], i) => {
+        const [x1, y1] = xy(+a), [x2, y2] = xy(b);
+        const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, w = 7;
+        const d = `M${x1} ${y1} C ${mx + w} ${y1 + (y2 - y1) * 0.25}, ${mx - w} ${y1 + (y2 - y1) * 0.75}, ${x2} ${y2}`;
+        const c = snakeColors[i % snakeColors.length];
+        svg += `<path d="${d}" stroke="${c}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="0.92"/><path d="${d}" stroke="rgba(255,255,255,0.45)" stroke-width="0.5" fill="none" stroke-dasharray="1 2"/>`;
+        svg += `<circle cx="${x1}" cy="${y1}" r="2" fill="${c}"/><circle cx="${x1 - 0.6}" cy="${y1 - 0.5}" r="0.45" fill="#fff"/><circle cx="${x1 + 0.6}" cy="${y1 - 0.5}" r="0.45" fill="#fff"/>`;
+      });
+      $('svg').innerHTML = svg;
+    }
+
+    function place(pid, slide) {
+      const el = document.getElementById(`tk-${pid}`);
+      if (!el) return;
+      const i = order.indexOf(pid), [x, y] = xy(pos.get(pid));
+      const off = [[-2, -2], [2, -2], [-2, 2], [2, 2], [0, -2.8], [0, 2.8]][i];
+      el.classList.toggle('slide', !!slide);
+      el.style.left = `${x + off[0]}%`;
+      el.style.top = `${y + off[1]}%`;
+    }
+
+    function renderSide() {
+      $('plist').innerHTML = order.map((pid, i) => {
+        const p = pinfo(pid);
+        return `<div class="prow ${i === turn && phase === 'play' ? 'on' : ''}" style="opacity:${p.online ? 1 : 0.4}"><div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><span class="grow">${esc(p.name)}</span><b>${pos.get(pid)}</b></div>`;
+      }).join('');
+    }
+
+    function padState(pid) {
+      if (!order.includes(pid)) return { phase: 'spectate' };
+      if (phase === 'results') return { phase, place: ranking().indexOf(pid) + 1, winner: pinfo(winner).name };
+      if (phase !== 'play') return { phase: 'intro' };
+      return { phase: 'turn', mine: pid === current() && !busy, yours: pid === current(), name: pinfo(current()).name, pos: pos.get(pid) };
+    }
+    const syncPads = () => Party.players.forEach((p) => Party.send(p.pid, padState(p.pid)));
+    const ranking = () => [...order].sort((a, b) => pos.get(b) - pos.get(a));
+
+    function reset() {
+      timers.forEach(clearTimeout); timers = []; clearTimeout(afk);
+      order = Party.players.slice(0, MAX).map((p) => p.pid);
+      pos = new Map(order.map((pid) => [pid, 0])); // 0 = before square 1
+      turn = 0; busy = false; winner = null; phase = 'intro';
+      $('title').textContent = t('ut_title');
+      $('status').textContent = t('ut_intro');
+      $('dice').textContent = '🎲';
+      drawBoard();
+      document.querySelectorAll('.token').forEach((e) => e.remove());
+      order.forEach((pid) => {
+        const p = pinfo(pid);
+        $('board').insertAdjacentHTML('beforeend', `<div class="token" id="tk-${pid}" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div>`);
+        place(pid);
+      });
+      renderSide();
+      syncPads();
+      later(() => { phase = 'play'; startTurn(); }, 2500);
+    }
+
+    function startTurn() {
+      renderSide();
+      const p = pinfo(current());
+      $('status').textContent = t('turn_of', { name: p.name });
+      syncPads();
+      clearTimeout(afk);
+      afk = setTimeout(roll, p.online ? AFK_MS : 1500); // skip slow or disconnected players
+    }
+
+    function roll() {
+      if (phase !== 'play' || busy) return;
+      clearTimeout(afk);
+      busy = true;
+      const pid = current(), p = pinfo(pid), n = 1 + Math.floor(Math.random() * 6);
+      $('dice').textContent = n;
+      $('dice').classList.remove('spin'); void $('dice').offsetWidth; $('dice').classList.add('spin');
+      syncPads();
+      Party.send(pid, { phase: 'rolled', n });
+      const start = pos.get(pid);
+      if (start + n > 100) {
+        $('status').textContent = t('ut_over', { name: p.name, n: 100 - start });
+        return later(nextTurn, 1500);
+      }
+      $('status').textContent = t('ut_rolled', { name: p.name, n });
+      let step = 0;
+      const walk = () => {
+        pos.set(pid, start + ++step);
+        place(pid);
+        if (step < n) return later(walk, 220);
+        const here = pos.get(pid), to = LADDERS[here] || SNAKES[here];
+        if (to) {
+          later(() => {
+            $('status').textContent = t(LADDERS[here] ? 'ut_ladder' : 'ut_snake', { name: p.name });
+            pos.set(pid, to);
+            place(pid, true);
+            renderSide();
+            later(afterMove, 900);
+          }, 350);
+        } else later(afterMove, 400);
+      };
+      later(walk, 500);
+    }
+
+    function afterMove() {
+      renderSide();
+      if (pos.get(current()) === 100) {
+        winner = current();
+        phase = 'results';
+        $('status').innerHTML = `🏆 ${esc(t('wins', { name: pinfo(winner).name }))}<br><span class="muted">${esc(t('press_again'))}</span>`;
+        return syncPads();
+      }
+      nextTurn();
+    }
+
+    function nextTurn() {
+      busy = false;
+      turn = (turn + 1) % order.length;
+      startTurn();
+    }
+
+    Party.on('init', reset);
+    Party.on('players', () => { renderSide(); if (phase === 'play' && !busy && !pinfo(current()).online) { clearTimeout(afk); afk = setTimeout(roll, 1500); } });
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      if (data.roll && pid === current()) roll();
+    });
+  </script>
+</body>
+</html>

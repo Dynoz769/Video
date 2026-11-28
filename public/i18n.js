@@ -73,6 +73,16 @@ const I18N = (() => {
       md_survived: 'survived',
       md_pad_play: 'Dodge!',
       md_pad_dead: 'Boom! 💥 You were hit.',
+      cat_party: '🎉 Party with friends',
+      cat_brain: '🧠 Brain games',
+      cat_board: '🎲 Board games',
+      cat_coop: '🤝 Team up',
+      your_turn: 'Your turn!',
+      turn_of: "{name}'s turn",
+      roll: 'ROLL',
+      wins: '{name} wins!',
+      waiting_turn: 'Waiting for {name}…',
+      seats_full: 'This game is full. You are watching.',
     },
     ms: {
       tagline: 'Buka permainan di TV atau komputer riba. Semua orang menyertai dari telefon, dan telefon menjadi alat kawalan.',
@@ -141,6 +151,16 @@ const I18N = (() => {
       md_survived: 'selamat',
       md_pad_play: 'Elak!',
       md_pad_dead: 'Bum! 💥 Anda terkena.',
+      cat_party: '🎉 Parti bersama kawan',
+      cat_brain: '🧠 Permainan minda',
+      cat_board: '🎲 Permainan papan',
+      cat_coop: '🤝 Bekerjasama',
+      your_turn: 'Giliran anda!',
+      turn_of: 'Giliran {name}',
+      roll: 'BALING',
+      wins: '{name} menang!',
+      waiting_turn: 'Menunggu {name}…',
+      seats_full: 'Permainan ini sudah penuh. Anda menonton.',
     },
   };
 
@@ -171,6 +191,10 @@ const I18N = (() => {
     t,
     place,
     apply,
+    // Games register their own text: I18N.add({ en: {...}, ms: {...} })
+    add(extra) {
+      for (const l of LANGS) Object.assign(dict[l], extra[l] || {});
+    },
   };
 
   function t(key, vars = {}) {

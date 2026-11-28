@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Congkak</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); }
+    .game-root { padding: 4vh 4vw; gap: 3vh; align-items: center; justify-content: center; }
+    h1 { margin: 0; font-size: 2em; }
+    .status { font-size: 1.4em; min-height: 1.6em; text-align: center; }
+    .side-name { display: flex; align-items: center; gap: 0.6em; font-size: 1.3em; font-weight: 600; padding: 0.3em 0.9em; border-radius: 999px; border: 3px solid transparent; }
+    .side-name.on { border-color: var(--accent); }
+    .wood { background: linear-gradient(#a0642f, #7a4520); border-radius: 999px; padding: 2.5vh 2vw; display: grid; grid-template-columns: auto 1fr auto; gap: 1.5vw; align-items: center; box-shadow: 0 14px 0 #4a2a12, 0 20px 50px rgba(0,0,0,0.5); }
+    .rows { display: grid; gap: 4vh; padding: 2vh 0; }
+    .row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1.2vw; }
+    .pit { width: 7.5vw; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #4a2a12, #2e1a0b); box-shadow: inset 0 6px 12px rgba(0,0,0,0.6); position: relative; display: grid; place-items: center; transition: box-shadow 0.15s; }
+    .store { width: 9vw; height: 22vh; border-radius: 999px; }
+    .pit.hot { box-shadow: inset 0 6px 12px rgba(0,0,0,0.6), 0 0 0 0.25em var(--accent); }
+    .pit .n { position: absolute; bottom: -1.5em; font-weight: 700; color: #ffe6c7; font-size: 0.9em; }
+    .row:first-child .pit .n { bottom: auto; top: -1.5em; }
+    .store .n { bottom: auto; top: 50%; transform: translateY(-50%); font-size: 1.8em; color: #fff; }
+    .seed { position: absolute; width: 0.55em; height: 0.55em; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff4d6, #d9b77a); }
+  </style>
+</head>
+<body>
+  <div class="game-root">
+    <h1 id="title"></h1>
+    <div class="side-name" id="nameB"></div>
+    <div class="wood">
+      <div class="pit store" id="p15"></div>
+      <div class="rows">
+        <div class="row"></div>
+        <div class="row"></div>
+      </div>
+      <div class="pit store" id="p7"></div>
+    </div>
+    <div class="side-name" id="nameA"></div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script>
+    I18N.add({
+      en: { ck_intro: 'Pick a hole on your phone. Seeds are sown to the right. Land in your house for another turn!', ck_capture: '{name} captures {n} seeds!', ck_again: '{name} lands in their house: go again!', ck_draw: "It's a draw!" },
+      ms: { ck_intro: 'Pilih lubang di telefon anda. Biji ditabur ke kanan. Jatuh di rumah anda untuk giliran lagi!', ck_capture: '{name} menawan {n} biji!', ck_again: '{name} jatuh di rumah sendiri: main lagi!', ck_draw: 'Seri!' },
+    });
+    const SEEDS = 7, SPD = 110, AFK_MS = 25000;
+    const $ = (id) => document.getElementById(id);
+    const rows = document.querySelectorAll('.row');
+    rows[0].innerHTML = [14, 13, 12, 11, 10, 9, 8].map((i) => `<div class="pit" id="p${i}"></div>`).join('');
+    rows[1].innerHTML = [0, 1, 2, 3, 4, 5, 6].map((i) => `<div class="pit" id="p${i}"></div>`).join('');
+
+    let board = [], seats = [], turn = 0, phase = 'intro', busy = false, timers = [], afk = null;
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const pinfo = (pid) => Party.player(pid) || { name: '?', color: '#888', online: false };
+    const STORE = [7, 15];
+    const houses = (side) => (side === 0 ? [0, 1, 2, 3, 4, 5, 6] : [8, 9, 10, 11, 12, 13, 14]);
+    const sideOf = (i) => (i < 7 ? 0 : i > 7 && i < 15 ? 1 : -1);
+    const next = (i, side) => { let j = (i + 1) % 16; if (j === STORE[1 - side]) j = (j + 1) % 16; return j; };
+
+    function drawPit(i, hot) {
+      const el = $(`p${i}`), n = board[i];
+      let dots = '';
+      const r = i === 7 || i === 15 ? 3.2 : 2.1;
+      for (let k = 0; k < Math.min(n, 24); k++) {
+        const a = k * 2.4, d = Math.sqrt(k / 24) * r;
+        dots += `<span class="seed" style="left:calc(50% + ${Math.cos(a) * d}em - 0.27em);top:calc(50% + ${Math.sin(a) * d}em - 0.27em)"></span>`;
+      }
+      el.innerHTML = dots + `<span class="n">${n}</span>`;
+      el.classList.toggle('hot', !!hot);
+    }
+    const drawAll = (hot) => board.forEach((_, i) => drawPit(i, i === hot));
+
+    function drawNames() {
+      [['nameA', 0], ['nameB', 1]].forEach(([id, s]) => {
+        const p = pinfo(seats[s]);
+        $(id).innerHTML = `<div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div>${esc(p.name)}`;
+        $(id).classList.toggle('on', phase === 'play' && turn === s);
+      });
+    }
+
+    function padState(pid) {
+      const s = seats.indexOf(pid);
+      if (s < 0) return { phase: 'spectate' };
+      if (phase === 'results') return { phase, result: board[STORE[s]] > board[STORE[1 - s]] ? 'win' : board[STORE[s]] === board[STORE[1 - s]] ? 'draw' : 'lose', mine: board[STORE[s]], theirs: board[STORE[1 - s]] };
+      if (phase !== 'play') return { phase: 'intro' };
+      return { phase: 'turn', mine: turn === s && !busy, yours: turn === s, name: pinfo(seats[turn]).name, counts: houses(s).map((i) => board[i]), store: board[STORE[s]] };
+    }
+    const syncPads = () => Party.players.forEach((p) => Party.send(p.pid, padState(p.pid)));
+
+    function reset() {
+      timers.forEach(clearTimeout); timers = []; clearTimeout(afk);
+      seats = Party.players.slice(0, 2).map((p) => p.pid);
+      board = Array.from({ length: 16 }, (_, i) => (i === 7 || i === 15 ? 0 : SEEDS));
+      turn = 0; busy = false; phase = 'intro';
+      $('title').textContent = '🥥 Congkak';
+      $('status').textContent = t('ck_intro');
+      drawAll(); drawNames(); syncPads();
+      later(() => { phase = 'play'; startTurn(); }, 3000);
+    }
+
+    function startTurn() {
+      busy = false;
+      if (!houses(turn).some((i) => board[i])) return finish();
+      drawNames();
+      $('status').textContent = t('turn_of', { name: pinfo(seats[turn]).name });
+      syncPads();
+      clearTimeout(afk);
+      afk = setTimeout(() => { const opts = houses(turn).filter((i) => board[i]); play(opts[Math.floor(Math.random() * opts.length)]); }, pinfo(seats[turn]).online ? AFK_MS : 2000);
+    }
+
+    function play(h) {
+      if (phase !== 'play' || busy || sideOf(h) !== turn || !board[h]) return;
+      clearTimeout(afk);
+      busy = true;
+      syncPads();
+      const side = turn, name = pinfo(seats[side]).name;
+      let hand = board[h], i = h, relays = 0;
+      board[h] = 0;
+      drawAll(h);
+      const step = () => {
+        i = next(i, side);
+        board[i]++; hand--;
+        drawAll(i);
+        if (hand > 0) return later(step, SPD);
+        // Last seed landed.
+        if (i === STORE[side]) {
+          $('status').textContent = t('ck_again', { name });
+          return later(startTurn, 700);
+        }
+        if (board[i] > 1 && relays++ < 200) {
+          hand = board[i]; board[i] = 0; // relay: pick up and keep sowing
+          return later(step, SPD * 2);
+        }
+        if (sideOf(i) === side && board[14 - i] > 0) {
+          const n = board[14 - i] + 1;
+          board[STORE[side]] += n; board[i] = 0; board[14 - i] = 0;
+          $('status').textContent = t('ck_capture', { name, n });
+          drawAll(STORE[side]);
+          return later(endTurn, 1200);
+        }
+        later(endTurn, 500);
+      };
+      later(step, SPD * 2);
+    }
+
+    function endTurn() { turn = 1 - turn; startTurn(); }
+
+    function finish() {
+      clearTimeout(afk);
+      for (const s of [0, 1]) for (const i of houses(s)) { board[STORE[s]] += board[i]; board[i] = 0; }
+      phase = 'results';
+      drawAll(); drawNames();
+      const [a, b] = [board[7], board[15]];
+      const msg = a === b ? t('ck_draw') : '🏆 ' + t('wins', { name: pinfo(seats[a > b ? 0 : 1]).name });
+      $('status').innerHTML = `${esc(msg)} (${a} – ${b})<br><span class="muted">${esc(t('press_again'))}</span>`;
+      syncPads();
+    }
+
+    Party.on('init', reset);
+    Party.on('players', drawNames);
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      const s = seats.indexOf(pid);
+      if (s === turn && data.hole >= 0 && data.hole < 7) play(houses(s)[data.hole]);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Hurdle Dash</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); background: #8fd3ff; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+    .hud { position: fixed; top: 2vh; left: 3vw; pointer-events: none; color: #10223a; }
+    .hud h1 { margin: 0; font-size: 1.6em; }
+    .overlay { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(11, 10, 22, 0.78); }
+    .overlay .big { font-size: 8vmin; font-weight: 700; }
+    .overlay .sub { font-size: 1.3em; color: var(--muted); margin-top: 1vh; }
+    .list { display: grid; gap: 1vh; margin-top: 3vh; min-width: 40vw; }
+    .row { display: flex; align-items: center; gap: 1em; background: var(--card); border-radius: var(--radius); padding: 0.5em 1em; font-size: 1.2em; }
+    .row .grow { flex: 1; text-align: left; }
+  </style>
+</head>
+<body>
+  <canvas id="cv"></canvas>
+  <div class="hud"><h1 id="title"></h1></div>
+  <div class="overlay" id="overlay"><div id="ov"></div></div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script>
+    I18N.add({
+      en: { hd_title: '🏃 Hurdle Dash', hd_intro: 'You run by yourself. Tap JUMP for hurdles and DUCK for bars. Trip and you slow down!' },
+      ms: { hd_title: '🏃 Lari Berpagar', hd_intro: 'Anda berlari sendiri. Tekan LOMPAT untuk pagar dan TUNDUK untuk palang. Tersandung, anda jadi perlahan!' },
+    });
+    const $ = (id) => document.getElementById(id);
+    const cv = $('cv'), ctx = cv.getContext('2d');
+    const DIST = 400, SPEED = 11, SLOW = 3, ACT = 0.6, STUN = 0.9, VIEW = 28;
+    let W, H;
+    function resize() { W = cv.width = innerWidth * devicePixelRatio; H = cv.height = innerHeight * devicePixelRatio; }
+    addEventListener('resize', resize); resize();
+
+    let runners = new Map(), course = [], order = [], phase = 'intro', startAt = 0, last = 0, timers = [];
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const pinfo = (pid) => Party.player(pid) || { name: '?', color: '#888' };
+    const overlay = (html) => { $('overlay').classList.toggle('hidden', !html); $('ov').innerHTML = html || ''; };
+
+    function padState(pid) {
+      const r = runners.get(pid);
+      if (!r) return { phase: 'spectate' };
+      if (phase === 'results') return { phase, place: order.indexOf(pid) + 1 };
+      if (r.doneAt) return { phase: 'done', place: order.indexOf(pid) + 1 };
+      return { phase: phase === 'play' ? 'play' : 'intro' };
+    }
+    const syncPads = () => Party.players.forEach((p) => Party.send(p.pid, padState(p.pid)));
+
+    function reset() {
+      timers.forEach(clearTimeout); timers = [];
+      runners = new Map(Party.players.map((p) => [p.pid, { x: 0, jump: 0, duck: 0, stun: 0, next: 0, doneAt: 0 }]));
+      course = [];
+      for (let x = 25; x < DIST - 10; x += 14 + Math.random() * 12) course.push({ x, type: Math.random() < 0.55 ? 'hurdle' : 'bar' });
+      order = []; phase = 'intro';
+      $('title').textContent = t('hd_title');
+      overlay(`<div class="big">${esc(t('hd_title'))}</div><div class="sub">${esc(t('hd_intro'))}</div>`);
+      syncPads();
+      later(() => { overlay(null); phase = 'play'; startAt = last = performance.now(); syncPads(); }, 4000);
+    }
+
+    function step(now) {
+      requestAnimationFrame(step);
+      const dt = Math.min((now - last) / 1000, 0.05); last = now;
+      if (phase === 'play') {
+        for (const [pid, r] of runners) {
+          if (r.doneAt) continue;
+          r.jump = Math.max(0, r.jump - dt); r.duck = Math.max(0, r.duck - dt); r.stun = Math.max(0, r.stun - dt);
+          r.x += (r.stun ? SLOW : SPEED) * dt;
+          const ob = course[r.next];
+          if (ob && r.x >= ob.x) {
+            r.next++;
+            const ok = ob.type === 'hurdle' ? r.jump > 0 : r.duck > 0;
+            if (!ok) { r.stun = STUN; Party.send(pid, { phase: 'trip' }); }
+          }
+          if (r.x >= DIST) {
+            r.doneAt = now; order.push(pid);
+            Party.send(pid, padState(pid));
+            if (order.length === 1) later(results, 8000);
+          }
+        }
+        if (order.length === runners.size) results();
+      }
+      draw();
+    }
+
+    function draw() {
+      ctx.fillStyle = '#8fd3ff'; ctx.fillRect(0, 0, W, H);
+      const list = [...runners], top = H * 0.1, lh = (H - top) / Math.max(1, list.length), ppm = W / VIEW;
+      list.forEach(([pid, r], i) => {
+        const p = pinfo(pid), y0 = top + i * lh, ground = y0 + lh * 0.82, cam = r.x - VIEW * 0.2;
+        ctx.fillStyle = i % 2 ? '#7fc6f2' : '#8fd3ff'; ctx.fillRect(0, y0, W, lh);
+        ctx.fillStyle = '#d9673a'; ctx.fillRect(0, ground, W, lh * 0.18);
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        for (let m = Math.floor(cam / 5) * 5; m < cam + VIEW; m += 5) ctx.fillRect((m - cam) * ppm, ground + lh * 0.07, ppm * 1.2, 3);
+        const fx = (DIST - cam) * ppm;
+        if (fx < W) { ctx.fillStyle = '#fff'; ctx.fillRect(fx, y0 + lh * 0.2, 8, ground - y0 - lh * 0.2); ctx.font = `${lh * 0.3}px sans-serif`; ctx.fillText('🏁', fx + 10, y0 + lh * 0.45); }
+        for (const ob of course) {
+          const x = (ob.x - cam) * ppm;
+          if (x < -50 || x > W + 50) continue;
+          ctx.fillStyle = ob.type === 'hurdle' ? '#fff' : '#ffcc33';
+          if (ob.type === 'hurdle') { ctx.fillRect(x - 3, ground - lh * 0.22, 6, lh * 0.22); ctx.fillStyle = '#e8414f'; ctx.fillRect(x - ppm * 0.4, ground - lh * 0.24, ppm * 0.8, lh * 0.05); }
+          else { ctx.fillStyle = '#555'; ctx.fillRect(x - 3, y0 + lh * 0.15, 6, ground - y0 - lh * 0.15); ctx.fillStyle = '#ffcc33'; ctx.fillRect(x - ppm * 0.6, ground - lh * 0.5, ppm * 1.2, lh * 0.06); }
+        }
+        // Runner: a body that rises when jumping and squashes when ducking.
+        const rx = (r.x - cam) * ppm, size = Math.min(lh * 0.2, H * 0.06);
+        const lift = r.jump > 0 ? Math.sin((1 - r.jump / ACT) * Math.PI) * lh * 0.38 : 0;
+        const squash = r.duck > 0 ? 0.5 : 1;
+        ctx.save(); ctx.translate(rx, ground - lift);
+        if (r.stun) ctx.rotate(Math.sin(performance.now() / 60) * 0.3);
+        ctx.fillStyle = p.color; ctx.beginPath(); ctx.ellipse(0, -size * squash, size * 0.7, size * squash, 0, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(size * 0.3, -size * squash * 1.3, size * 0.15, 0, 7); ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = '#10223a'; ctx.font = `600 ${Math.min(lh * 0.16, H * 0.035)}px Fredoka, sans-serif`; ctx.textAlign = 'left';
+        const pct = Math.min(100, Math.round((r.x / DIST) * 100));
+        ctx.fillText(`${p.name} · ${r.doneAt ? '🏁' : pct + '%'}`, 12, y0 + lh * 0.18);
+      });
+    }
+    requestAnimationFrame(step);
+
+    function results() {
+      if (phase !== 'play') return;
+      phase = 'results';
+      const rest = [...runners].filter(([pid]) => !order.includes(pid)).sort((a, b) => b[1].x - a[1].x).map(([pid]) => pid);
+      order.push(...rest);
+      const medals = ['🥇', '🥈', '🥉'];
+      const rows = order.map((pid, i) => {
+        const p = pinfo(pid), r = runners.get(pid);
+        const time = r.doneAt ? `${((r.doneAt - startAt) / 1000).toFixed(1)}s` : `${Math.round((r.x / DIST) * 100)}%`;
+        return `<div class="row">${medals[i] || i + 1}<div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><span class="grow">${esc(p.name)}</span><span class="muted">${time}</span></div>`;
+      }).join('');
+      overlay(`<div class="big">🏁</div><div class="list">${rows}</div><div class="sub">${esc(t('press_again'))}</div>`);
+      syncPads();
+    }
+
+    Party.on('init', reset);
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      const r = runners.get(pid);
+      if (!r || phase !== 'play' || r.doneAt) return;
+      if (data.jump && !r.jump && !r.duck) r.jump = ACT;
+      if (data.duck && !r.jump && !r.duck) r.duck = ACT;
+    });
+  </script>
+</body>
+</html>

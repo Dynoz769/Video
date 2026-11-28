@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Brain Clash</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); }
+    .game-root { padding: 3vh 4vw; gap: 2.5vh; }
+    header { display: flex; justify-content: space-between; align-items: center; }
+    h1 { margin: 0; font-size: 1.8em; }
+    .meta { display: flex; gap: 1em; align-items: center; font-size: 1.2em; }
+    .timer { width: 2.6em; height: 2.6em; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--card) 0); }
+    .timer span { background: var(--bg); width: 80%; height: 80%; border-radius: 50%; display: grid; place-items: center; }
+    .question { font-size: 2.3em; font-weight: 700; text-align: center; min-height: 3em; display: grid; place-items: center; }
+    .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5vh 1.5vw; }
+    .ans { display: flex; align-items: center; gap: 0.7em; padding: 0.9em 1.1em; border-radius: var(--radius); font-size: 1.5em; font-weight: 600; background: var(--c); color: #fff; transition: opacity 0.3s, transform 0.3s; }
+    .ans .shape { font-size: 1.1em; }
+    .ans.dim { opacity: 0.25; }
+    .ans.right { transform: scale(1.03); box-shadow: 0 0 0 0.2em #fff; }
+    .answered { display: flex; gap: 0.6em; justify-content: center; flex-wrap: wrap; min-height: 2.8em; }
+    .answered .avatar { font-size: 0.9em; }
+    .board { display: grid; gap: 1vh; max-width: 900px; width: 100%; margin: 0 auto; }
+    .row { display: flex; align-items: center; gap: 1em; background: var(--card); border-radius: var(--radius); padding: 0.5em 1em; font-size: 1.25em; }
+    .row .grow { flex: 1; }
+    .row .gain { color: var(--good); font-weight: 600; }
+    .row b { color: var(--accent); min-width: 4em; text-align: right; }
+    .center-msg { flex: 1; display: grid; place-items: center; text-align: center; font-size: 2.4em; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="game-root">
+    <header><h1 id="title"></h1><div class="meta"><span class="muted" id="count"></span><div class="timer hidden" id="timer" style="--p:100"><span id="secs"></span></div></div></header>
+    <div id="main" style="flex:1;display:flex;flex-direction:column;gap:2.5vh;min-height:0"></div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script src="questions.js"></script>
+  <script>
+    I18N.add({
+      en: { bc_title: '🧠 Brain Clash', bc_intro: 'Answer on your phone. Faster correct answers score more!', bc_q: 'Question {n} / {total}', bc_scores: 'Scores', bc_winner: '🏆 {name} is the brainiest!' },
+      ms: { bc_title: '🧠 Adu Minda', bc_intro: 'Jawab di telefon anda. Jawapan betul yang lebih cepat dapat lebih mata!', bc_q: 'Soalan {n} / {total}', bc_scores: 'Markah', bc_winner: '🏆 {name} paling bijak!' },
+    });
+    const ROUNDS = 10, QTIME = 15;
+    const COLORS = ['#e8414f', '#2f7bf0', '#e6a100', '#1fb866'];
+    const SHAPES = ['▲', '◆', '●', '■'];
+    const $ = (id) => document.getElementById(id);
+    let phase = 'intro', qi = 0, deck = [], cur = null, askedAt = 0;
+    let players = new Map(); // pid -> { score, pick, at, gain }
+    let timers = [], tick = null;
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const pname = (pid) => Party.player(pid) || { name: '?', color: '#888' };
+    const av = (p) => `<div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div>`;
+    const ranking = () => [...players].sort((a, b) => b[1].score - a[1].score).map(([pid]) => pid);
+
+    function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+    function padState(pid) {
+      const p = players.get(pid);
+      if (!p) return { phase: 'spectate' };
+      if (phase === 'question') return { phase, n: qi, answers: cur.answers, picked: p.pick };
+      if (phase === 'reveal') return { phase, correct: p.pick === cur.right, gain: p.gain, score: p.score };
+      if (phase === 'results') return { phase, place: ranking().indexOf(pid) + 1, score: p.score };
+      return { phase: 'intro' };
+    }
+    const syncPads = () => Party.players.forEach((p) => Party.send(p.pid, padState(p.pid)));
+
+    function reset() {
+      timers.forEach(clearTimeout); timers = []; clearInterval(tick);
+      players = new Map(Party.players.map((p) => [p.pid, { score: 0, pick: null, at: 0, gain: 0 }]));
+      deck = shuffle([...QUESTIONS]).slice(0, ROUNDS);
+      qi = 0; phase = 'intro';
+      $('title').textContent = t('bc_title'); $('count').textContent = ''; $('timer').classList.add('hidden');
+      $('main').innerHTML = `<div class="center-msg">${esc(t('bc_intro'))}</div>`;
+      syncPads();
+      later(ask, 3500);
+    }
+
+    function ask() {
+      if (qi >= deck.length) return results();
+      const q = deck[qi++];
+      const order = shuffle([0, 1, 2, 3]);
+      cur = { q: q.q, answers: order.map((i) => q.a[i]), right: order.indexOf(0) };
+      players.forEach((p) => { p.pick = null; p.gain = 0; });
+      phase = 'question'; askedAt = performance.now();
+      $('count').textContent = t('bc_q', { n: qi, total: deck.length });
+      $('main').innerHTML = `<div class="question">${esc(tr(cur.q))}</div>
+        <div class="answers">${cur.answers.map((a, i) => `<div class="ans" id="a${i}" style="--c:${COLORS[i]}"><span class="shape">${SHAPES[i]}</span>${esc(tr(a))}</div>`).join('')}</div>
+        <div class="answered" id="answered"></div>`;
+      $('timer').classList.remove('hidden');
+      clearInterval(tick);
+      tick = setInterval(() => {
+        const left = Math.max(0, QTIME - (performance.now() - askedAt) / 1000);
+        $('secs').textContent = Math.ceil(left);
+        $('timer').style.setProperty('--p', (left / QTIME) * 100);
+        if (left <= 0) reveal();
+      }, 100);
+      syncPads();
+    }
+
+    function reveal() {
+      if (phase !== 'question') return;
+      clearInterval(tick);
+      phase = 'reveal';
+      for (const p of players.values()) {
+        if (p.pick === cur.right) {
+          p.gain = 500 + Math.round(500 * Math.max(0, 1 - p.at / QTIME));
+          p.score += p.gain;
+        }
+      }
+      cur.answers.forEach((_, i) => $(`a${i}`).classList.add(i === cur.right ? 'right' : 'dim'));
+      syncPads();
+      later(scoreboard, 2500);
+    }
+
+    function scoreboard() {
+      $('timer').classList.add('hidden');
+      $('main').innerHTML = `<h2 style="margin:0">${esc(t('bc_scores'))}</h2>` + board(true);
+      later(ask, 3500);
+    }
+
+    function board(showGain) {
+      return `<div class="board">${ranking().map((pid, i) => {
+        const p = players.get(pid);
+        return `<div class="row"><span>${i + 1}</span>${av(pname(pid))}<span class="grow">${esc(pname(pid).name)}</span>${showGain && p.gain ? `<span class="gain">+${p.gain}</span>` : ''}<b>${p.score}</b></div>`;
+      }).join('')}</div>`;
+    }
+
+    function results() {
+      phase = 'results';
+      $('count').textContent = '';
+      const best = pname(ranking()[0]);
+      $('main').innerHTML = `<div class="center-msg" style="flex:none">${esc(t('bc_winner', { name: best.name }))}</div>${board(false)}<p class="muted" style="text-align:center">${esc(t('press_again'))}</p>`;
+      syncPads();
+    }
+
+    Party.on('init', reset);
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      const p = players.get(pid);
+      if (!p || phase !== 'question' || p.pick !== null || !(data.pick >= 0 && data.pick < 4)) return;
+      p.pick = data.pick;
+      p.at = (performance.now() - askedAt) / 1000;
+      $('answered').insertAdjacentHTML('beforeend', av(pname(pid)));
+      Party.send(pid, padState(pid));
+      const online = Party.players.filter((x) => players.has(x.pid));
+      if (online.every((x) => players.get(x.pid).pick !== null)) reveal();
+    });
+  </script>
+</body>
+</html>

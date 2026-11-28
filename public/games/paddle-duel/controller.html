@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    html, body { touch-action: none; overscroll-behavior: none; }
+    .track { position: relative; background: var(--bg-2); border: 3px solid var(--line); border-radius: 999px; touch-action: none; }
+    .track.h { width: 100%; height: 22vh; }
+    .track.v { height: 62vh; width: 34vw; }
+    .thumb { position: absolute; background: var(--c, var(--accent)); border-radius: 999px; box-shadow: 0 5px 0 rgba(0,0,0,0.35); }
+    .track.h .thumb { width: 30%; top: 10%; bottom: 10%; left: 35%; }
+    .track.v .thumb { height: 30%; left: 10%; right: 10%; top: 35%; }
+    .lives { font-size: 1.6rem; letter-spacing: 0.1em; color: var(--bad); min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <div class="game-root ctl">
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <div class="track h" id="track"><div class="thumb" id="thumb"></div></div>
+    <div class="lives" id="lives"></div>
+    <div class="actions hidden" id="actions"><button class="btn" id="again" data-i18n="again"></button><button class="btn ghost" id="menu" data-i18n="menu"></button></div>
+  </div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script src="/pad.js"></script>
+  <script>
+    I18N.add({ en: { pd_you: 'You guard the {side}. Slide to move!', pd_out: 'Out of lives! 💔 Watch the TV.' }, ms: { pd_you: 'Anda jaga sisi {side}. Leret untuk bergerak!', pd_out: 'Nyawa habis! 💔 Tonton TV.' } });
+    const $ = (id) => document.getElementById(id);
+    const track = $('track'), thumb = $('thumb');
+    let vertical = false, pos = 0.5, sent = -1, active = null;
+    wireResults();
+    function set(e) {
+      const r = track.getBoundingClientRect();
+      pos = vertical ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+      pos = Math.max(0, Math.min(1, pos));
+      const f = 0.15 + pos * 0.7; // keep the thumb inside the track
+      thumb.style[vertical ? 'top' : 'left'] = `${(f - 0.15) * 100}%`;
+    }
+    track.addEventListener('pointerdown', (e) => { active = e.pointerId; track.setPointerCapture(e.pointerId); set(e); });
+    track.addEventListener('pointermove', (e) => e.pointerId === active && set(e));
+    track.addEventListener('pointerup', () => (active = null));
+    setInterval(() => { const v = +pos.toFixed(3); if (v !== sent) { sent = v; Party.input({ pos: v }); } }, 40);
+
+    Party.on('init', ({ me }) => { thumb.style.setProperty('--c', me.color); Party.input({ hello: true }); });
+    Party.on('msg', ({ data: s }) => {
+      if (s.phase === 'hit') return Party.vibrate(25);
+      if (s.side != null) {
+        vertical = s.side >= 2;
+        track.className = `track ${vertical ? 'v' : 'h'}`;
+        thumb.style.left = thumb.style.top = '';
+      }
+      track.classList.toggle('hidden', !(s.phase === 'play' || s.phase === 'intro'));
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      $('lives').textContent = s.lives ? '❤'.repeat(s.lives) : '';
+      if (s.phase === 'intro' || s.phase === 'play') $('msg').textContent = t('pd_you', { side: s.sideName });
+      if (s.phase === 'out') { $('msg').textContent = t('pd_out'); Party.vibrate(200); }
+      if (s.phase === 'spectate') $('msg').textContent = t('seats_full');
+      if (s.phase === 'results') $('msg').textContent = s.place === 1 ? '🏆 ' + t('you_came', { place: I18N.place(1) }) : t('you_came', { place: I18N.place(s.place) });
+    });
+  </script>
+</body>
+</html>

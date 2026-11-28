@@ -9,6 +9,7 @@ let current = null; // running game id
 let frameReady = false;
 let queue = [];
 let retry = 0;
+const CATEGORIES = ['party', 'brain', 'board', 'coop'];
 
 function store(key, val) {
   try {
@@ -109,13 +110,13 @@ function renderRoster() {
 }
 
 function renderGames() {
-  $('games').innerHTML = games
-    .map(
-      (g) => `<button class="game" style="--c:${g.color}" data-id="${g.id}">
+  const card = (g) => `<button class="game" style="--c:${g.color}" data-id="${g.id}">
         <span class="icon">${g.icon}</span><b>${esc(tr(g.name))}</b><small>${esc(tr(g.desc))}</small>
-        <small>${esc(t('player_range', g))}</small></button>`
-    )
-    .join('');
+        <small>${esc(t('player_range', g))}</small></button>`;
+  $('games').innerHTML = CATEGORIES.map((c) => {
+    const list = games.filter((g) => g.cat === c);
+    return list.length ? `<h4>${esc(t(`cat_${c}`))}</h4><div class="grid">${list.map(card).join('')}</div>` : '';
+  }).join('');
   $('games').onclick = (e) => {
     const b = e.target.closest('.game');
     if (b) startGame(b.dataset.id);

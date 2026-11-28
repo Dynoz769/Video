@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Clean Sweep</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+    .hud { position: fixed; top: 2.5vh; left: 3vw; right: 3vw; display: flex; justify-content: space-between; align-items: center; pointer-events: none; text-shadow: 0 2px 4px rgba(0,0,0,0.6); }
+    .hud h1 { margin: 0; font-size: 1.6em; }
+    .hud .stats { display: flex; gap: 1.5em; font-size: 1.3em; font-weight: 700; }
+    .meter { width: 22vw; height: 1.1em; background: rgba(0,0,0,0.4); border-radius: 999px; overflow: hidden; }
+    .meter div { height: 100%; background: linear-gradient(90deg, var(--good), var(--accent), var(--bad)); width: 0%; transition: width 0.2s; }
+    .overlay { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(11, 10, 22, 0.78); }
+    .overlay .big { font-size: 8vmin; font-weight: 700; }
+    .overlay .sub { font-size: 1.3em; color: var(--muted); margin-top: 1vh; }
+    .list { display: grid; gap: 1vh; margin-top: 3vh; min-width: 40vw; }
+    .row { display: flex; align-items: center; gap: 1em; background: var(--card); border-radius: var(--radius); padding: 0.5em 1em; font-size: 1.2em; }
+    .row .grow { flex: 1; text-align: left; }
+  </style>
+</head>
+<body>
+  <canvas id="cv"></canvas>
+  <div class="hud"><h1 id="title"></h1><div class="stats"><span id="time"></span><span id="cleaned"></span><div class="meter"><div id="mess"></div></div></div></div>
+  <div class="overlay" id="overlay"><div id="ov"></div></div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script>
+    I18N.add({
+      en: { cs_title: '🧹 Clean Sweep', cs_intro: 'Walk to the mess and hold SWEEP. Sweep together to clean faster! Survive {n} seconds before the room overflows.', cs_win: 'Spotless! The team wins 🎉', cs_lose: 'The room overflowed! 🫠', cs_count: '🧹 {n}' },
+      ms: { cs_title: '🧹 Sapu Bersih', cs_intro: 'Pergi ke sepah dan tahan SAPU. Sapu bersama untuk lebih cepat! Bertahan {n} saat sebelum bilik penuh.', cs_win: 'Bersih berkilat! Pasukan menang 🎉', cs_lose: 'Bilik sudah penuh dengan sepah! 🫠', cs_count: '🧹 {n}' },
+    });
+    const $ = (id) => document.getElementById(id);
+    const cv = $('cv'), ctx = cv.getContext('2d');
+    const DURATION = 90, MAX_MESS = 12, SPEED = 0.32, REACH = 0.075, CLEAN_RATE = 0.8;
+    const JUNK = ['🍂', '🧦', '🥤', '🍌', '📦', '🧻', '🍕', '🫧'];
+    let W, H;
+    function resize() { W = cv.width = innerWidth * devicePixelRatio; H = cv.height = innerHeight * devicePixelRatio; }
+    addEventListener('resize', resize); resize();
+
+    let crew = new Map(), messes = [], phase = 'intro', startAt = 0, last = 0, spawnAcc = 0, total = 0, timers = [];
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const pinfo = (pid) => Party.player(pid) || { name: '?', color: '#888' };
+    const overlay = (html) => { $('overlay').classList.toggle('hidden', !html); $('ov').innerHTML = html || ''; };
+
+    function padState(pid) {
+      const c = crew.get(pid);
+      if (!c) return { phase: 'spectate' };
+      if (phase === 'results') return { phase, won: messes.length < MAX_MESS, mine: c.count };
+      return { phase: phase === 'play' ? 'play' : 'intro', mine: c.count };
+    }
+    const syncPads = () => Party.players.forEach((p) => Party.send(p.pid, padState(p.pid)));
+
+    function spawn() {
+      messes.push({ x: 0.08 + Math.random() * 0.84, y: 0.18 + Math.random() * 0.75, hp: 1, e: JUNK[Math.floor(Math.random() * JUNK.length)], born: performance.now() });
+    }
+
+    function reset() {
+      timers.forEach(clearTimeout); timers = [];
+      const list = Party.players;
+      crew = new Map(list.map((p, i) => [p.pid, { x: 0.3 + (0.4 * i) / Math.max(1, list.length - 1 || 1), y: 0.55, vx: 0, vy: 0, sweep: false, count: 0 }]));
+      messes = []; total = 0; spawnAcc = 0; phase = 'intro';
+      for (let i = 0; i < 3; i++) spawn();
+      $('title').textContent = t('cs_title');
+      overlay(`<div class="big">${esc(t('cs_title'))}</div><div class="sub">${esc(t('cs_intro', { n: DURATION }))}</div>`);
+      syncPads();
+      later(() => { overlay(null); phase = 'play'; startAt = last = performance.now(); syncPads(); }, 4000);
+    }
+
+    function step(now) {
+      requestAnimationFrame(step);
+      const dt = Math.min((now - last) / 1000, 0.05); last = now;
+      if (phase === 'play') {
+        const el = (now - startAt) / 1000;
+        // Messes appear faster with more players and as time passes.
+        spawnAcc += dt * (0.25 + 0.3 * crew.size) * (1 + el / 80);
+        while (spawnAcc >= 1) { spawnAcc--; spawn(); }
+        const aspect = W / H;
+        for (const c of crew.values()) {
+          c.x = Math.min(0.97, Math.max(0.03, c.x + (c.vx * SPEED * dt) / aspect));
+          c.y = Math.min(0.96, Math.max(0.14, c.y + c.vy * SPEED * dt));
+        }
+        for (const m of messes) {
+          const near = [...crew.values()].filter((c) => c.sweep && Math.hypot((c.x - m.x) * aspect, c.y - m.y) < REACH);
+          m.hp -= dt * CLEAN_RATE * near.length;
+          if (m.hp <= 0) { near.forEach((c) => c.count++); total++; m.done = true; }
+        }
+        if (messes.some((m) => m.done)) { messes = messes.filter((m) => !m.done); syncPads(); }
+        $('time').textContent = `⏱ ${Math.max(0, Math.ceil(DURATION - el))}`;
+        $('cleaned').textContent = t('cs_count', { n: total });
+        $('mess').style.width = `${(messes.length / MAX_MESS) * 100}%`;
+        if (messes.length >= MAX_MESS || el >= DURATION) results();
+      }
+      draw();
+    }
+
+    function draw() {
+      const tile = H / 10;
+      for (let y = 0; y < H; y += tile) for (let x = 0; x < W; x += tile) {
+        ctx.fillStyle = ((x + y) / tile) % 2 ? '#e9dcc4' : '#dfcfb2'; ctx.fillRect(x, y, tile, tile);
+      }
+      ctx.fillStyle = '#7c5a3c'; ctx.fillRect(0, 0, W, H * 0.12);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const m of messes) {
+        const s = H * 0.065 * (0.6 + 0.4 * Math.max(0, m.hp));
+        ctx.font = `${s}px sans-serif`;
+        ctx.globalAlpha = 0.35 + 0.65 * Math.max(0, m.hp);
+        ctx.fillText(m.e, m.x * W, m.y * H);
+        ctx.globalAlpha = 1;
+        if (m.hp < 1) { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(m.x * W - s / 2, m.y * H + s * 0.6, s, 6); ctx.fillStyle = '#3ddc84'; ctx.fillRect(m.x * W - s / 2, m.y * H + s * 0.6, s * (1 - m.hp), 6); }
+      }
+      const R = H * 0.032;
+      for (const [pid, c] of crew) {
+        const p = pinfo(pid), x = c.x * W, y = c.y * H;
+        if (c.sweep) { ctx.strokeStyle = p.color; ctx.lineWidth = 4; ctx.setLineDash([8, 8]); ctx.beginPath(); ctx.arc(x, y, REACH * H, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+        ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.font = `${R * 1.1}px sans-serif`; ctx.fillText(c.sweep ? '🧹' : '', x + R, y - R);
+        ctx.fillStyle = '#2b1d10'; ctx.font = `600 ${R * 0.8}px Fredoka, sans-serif`; ctx.fillText(p.name, x, y + R * 1.8);
+      }
+    }
+    requestAnimationFrame(step);
+
+    function results() {
+      phase = 'results';
+      const won = messes.length < MAX_MESS;
+      const rows = [...crew].sort((a, b) => b[1].count - a[1].count).map(([pid, c]) => {
+        const p = pinfo(pid);
+        return `<div class="row"><div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><span class="grow">${esc(p.name)}</span><b>${esc(t('cs_count', { n: c.count }))}</b></div>`;
+      }).join('');
+      overlay(`<div class="big">${esc(t(won ? 'cs_win' : 'cs_lose'))}</div><div class="list">${rows}</div><div class="sub">${esc(t('press_again'))}</div>`);
+      syncPads();
+    }
+
+    Party.on('init', reset);
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      const c = crew.get(pid);
+      if (!c) return;
+      if (Array.isArray(data.v)) { c.vx = Math.max(-1, Math.min(1, +data.v[0] || 0)); c.vy = Math.max(-1, Math.min(1, +data.v[1] || 0)); }
+      if (typeof data.sweep === 'boolean') c.sweep = data.sweep;
+    });
+  </script>
+</body>
+</html>

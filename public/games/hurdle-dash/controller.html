@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .btns { display: grid; gap: 16px; width: 100%; flex: 1; max-height: 68vh; }
+    .btns button { border-radius: var(--radius); font-size: 1.8rem; font-weight: 700; color: #fff; box-shadow: 0 8px 0 rgba(0,0,0,0.35); }
+    .btns button:active { transform: translateY(6px); box-shadow: 0 2px 0 rgba(0,0,0,0.35); }
+    #jump { background: #2f7bf0; }
+    #duck { background: #e6a100; }
+  </style>
+</head>
+<body>
+  <div class="game-root ctl">
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <div class="btns" id="btns"><button id="jump"></button><button id="duck"></button></div>
+    <div class="actions hidden" id="actions"><button class="btn" id="again" data-i18n="again"></button><button class="btn ghost" id="menu" data-i18n="menu"></button></div>
+  </div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script src="/pad.js"></script>
+  <script>
+    I18N.add({
+      en: { hd_jump: '⬆ JUMP', hd_duck: '⬇ DUCK', hd_run: 'Run! Jump hurdles, duck bars', hd_trip: 'Ouch! You tripped 🤕', hd_done: 'Finished {place}! 🎉' },
+      ms: { hd_jump: '⬆ LOMPAT', hd_duck: '⬇ TUNDUK', hd_run: 'Lari! Lompat pagar, tunduk palang', hd_trip: 'Aduh! Anda tersandung 🤕', hd_done: 'Tamat di tempat {place}! 🎉' },
+    });
+    const $ = (id) => document.getElementById(id);
+    wireResults();
+    onPress($('jump'), () => { Party.input({ jump: true }); Party.vibrate(15); });
+    onPress($('duck'), () => { Party.input({ duck: true }); Party.vibrate(15); });
+    Party.on('init', () => Party.input({ hello: true }));
+    Party.on('msg', ({ data: s }) => {
+      $('jump').textContent = t('hd_jump'); $('duck').textContent = t('hd_duck');
+      if (s.phase === 'trip') { $('msg').textContent = t('hd_trip'); Party.vibrate(150); setTimeout(() => ($('msg').textContent = t('hd_run')), 900); return; }
+      $('btns').classList.toggle('hidden', !(s.phase === 'play' || s.phase === 'intro'));
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      if (s.phase === 'intro') $('msg').textContent = t('get_ready');
+      if (s.phase === 'play') $('msg').textContent = t('hd_run');
+      if (s.phase === 'done') { $('btns').classList.add('hidden'); $('msg').textContent = t('hd_done', { place: I18N.place(s.place) }); }
+      if (s.phase === 'spectate') $('msg').textContent = t('spectate');
+      if (s.phase === 'results') $('msg').textContent = t('you_came', { place: I18N.place(s.place) });
+    });
+  </script>
+</body>
+</html>

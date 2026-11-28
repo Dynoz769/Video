@@ -124,8 +124,14 @@ function renderLobby() {
   if (isLeader) {
     $('menu').innerHTML =
       `<h2>${esc(t('you_pick'))}</h2>` +
-      games
-        .map((g) => `<button class="g" style="--c:${g.color}" data-id="${g.id}"><span class="icon">${g.icon}</span><span><b>${esc(tr(g.name))}</b><small>${esc(tr(g.desc))}</small></span></button>`)
+      ['party', 'brain', 'board', 'coop']
+        .map((c) => {
+          const list = games.filter((g) => g.cat === c);
+          if (!list.length) return '';
+          return `<h3 class="muted">${esc(t(`cat_${c}`))}</h3>` + list
+            .map((g) => `<button class="g" style="--c:${g.color}" data-id="${g.id}"><span class="icon">${g.icon}</span><span><b>${esc(tr(g.name))}</b><small>${esc(tr(g.desc))} · ${esc(t('player_range', g))}</small></span></button>`)
+            .join('');
+        })
         .join('');
   } else {
     const l = players.find((p) => p.pid === leader);

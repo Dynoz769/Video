@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>.pos { font-size: 1.1rem; }</style>
+</head>
+<body>
+  <div class="game-root ctl">
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <button class="big-btn" id="roll" disabled data-i18n="roll"></button>
+    <div class="pos muted" id="pos"></div>
+    <div class="actions hidden" id="actions"><button class="btn" id="again" data-i18n="again"></button><button class="btn ghost" id="menu" data-i18n="menu"></button></div>
+  </div>
+  <script src="/i18n.js"></script>
+  <script src="/sdk.js"></script>
+  <script src="/pad.js"></script>
+  <script>
+    I18N.add({ en: { ut_square: 'You are on square {n}', ut_rolled_me: 'You rolled {n}!' }, ms: { ut_square: 'Anda di petak {n}', ut_rolled_me: 'Anda dapat {n}!' } });
+    const $ = (id) => document.getElementById(id);
+    wireResults();
+    Party.on('init', ({ me }) => { $('roll').style.setProperty('--c', me.color); Party.input({ hello: true }); });
+    Party.on('msg', ({ data: s }) => {
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      $('roll').classList.toggle('hidden', s.phase === 'results' || s.phase === 'spectate');
+      if (s.phase === 'rolled') { $('roll').textContent = s.n; $('msg').textContent = t('ut_rolled_me', { n: s.n }); return; }
+      $('roll').textContent = t('roll');
+      $('roll').disabled = !(s.phase === 'turn' && s.mine);
+      $('pos').textContent = s.pos ? t('ut_square', { n: s.pos }) : '';
+      if (s.phase === 'intro') $('msg').textContent = t('get_ready');
+      if (s.phase === 'spectate') $('msg').textContent = t('seats_full');
+      if (s.phase === 'turn') { $('msg').textContent = s.mine ? t('your_turn') : s.yours ? t('look_tv') : t('waiting_turn', { name: s.name }); if (s.mine) Party.vibrate(60); }
+      if (s.phase === 'results') $('msg').textContent = s.place === 1 ? '🏆 ' + t('wins', { name: s.winner }) : t('you_came', { place: I18N.place(s.place) });
+    });
+    onPress($('roll'), () => { $('roll').disabled = true; Party.input({ roll: true }); });
+  </script>
+</body>
+</html>
