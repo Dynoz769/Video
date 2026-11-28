@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Steady… GO!</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); transition: background 0.15s; }
+    body.wait { background: #5a1420; }
+    body.go { background: #0f6b3a; }
+    .game-root { padding: 4vh 4vw; gap: 2vh; }
+    header { display: flex; justify-content: space-between; align-items: baseline; }
+    h1 { margin: 0; font-size: 2em; }
+    .round { font-size: 1.3em; color: var(--muted); }
+    .signal { flex: 1; display: grid; place-items: center; text-align: center; }
+    .signal .big { font-size: 13vmin; font-weight: 700; line-height: 1; }
+    .signal .sub { font-size: 1.5em; margin-top: 2vh; min-height: 1.4em; }
+    .scores { display: flex; flex-wrap: wrap; gap: 1em; justify-content: center; }
+    .score { display: flex; align-items: center; gap: 0.5em; background: rgba(0,0,0,0.25); border-radius: 999px; padding: 0.3em 0.9em 0.3em 0.3em; font-size: 1.15em; }
+    .score.out { opacity: 0.35; }
+    .score b { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="game-root">
+    <header><h1>🎯 Steady… GO!</h1><div class="round" id="round"></div></header>
+    <div class="signal"><div><div class="big" id="big"></div><div class="sub" id="sub"></div></div></div>
+    <div class="scores" id="scores"></div>
+  </div>
+
+  <script src="/sdk.js"></script>
+  <script>
+    const ROUNDS = 5;
+    const $ = (id) => document.getElementById(id);
+    let phase = 'intro';
+    let round = 0;
+    let goAt = 0;
+    let players = new Map(); // pid -> { score, out }
+    let timers = [];
+
+    function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+    function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+    function setBg(cls) { document.body.className = cls || ''; }
+
+    function padState(pid) {
+      const p = players.get(pid);
+      if (!p) return { phase: 'spectate' };
+      if (phase === 'results') return { phase: 'results', place: ranking().indexOf(pid) + 1, score: p.score };
+      if (p.out) return { phase: 'out' };
+      return { phase };
+    }
+    function syncPads() { Party.players.forEach((p) => Party.send(p.pid, padState(p.pid))); }
+    function ranking() { return [...players].sort((a, b) => b[1].score - a[1].score).map(([pid]) => pid); }
+
+    function renderScores() {
+      $('scores').innerHTML = [...players].map(([pid, s]) => {
+        const p = Party.player(pid) || { name: '?', color: '#888' };
+        return `<div class="score ${s.out ? 'out' : ''}"><div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div>${esc(p.name)} <b>${s.score}</b></div>`;
+      }).join('');
+    }
+
+    function reset() {
+      clearTimers();
+      players = new Map(Party.players.map((p) => [p.pid, { score: 0, out: false }]));
+      round = 0;
+      phase = 'intro';
+      setBg();
+      $('big').textContent = 'Wait for GREEN';
+      $('sub').textContent = `Then tap first. Tap early and you sit out the round. ${ROUNDS} rounds.`;
+      renderScores();
+      syncPads();
+      later(nextRound, 4000);
+    }
+
+    function nextRound() {
+      if (round >= ROUNDS) return results();
+      round++;
+      $('round').textContent = `Round ${round} / ${ROUNDS}`;
+      players.forEach((p) => (p.out = false));
+      phase = 'wait';
+      setBg('wait');
+      $('big').textContent = 'Steady…';
+      $('sub').textContent = '';
+      renderScores();
+      syncPads();
+      later(go, 1800 + Math.random() * 3200);
+    }
+
+    function go() {
+      phase = 'go';
+      goAt = performance.now();
+      setBg('go');
+      $('big').textContent = 'GO!';
+      syncPads();
+      later(() => endRound(null), 3000);
+    }
+
+    function endRound(winner, ms) {
+      clearTimers();
+      phase = 'between';
+      setBg();
+      if (winner) {
+        players.get(winner).score++;
+        const p = Party.player(winner);
+        $('big').textContent = `${p ? p.name : '?'} wins!`;
+        $('sub').textContent = `${Math.round(ms)} ms`;
+      } else {
+        $('big').textContent = 'Nobody scored';
+        $('sub').textContent = '';
+      }
+      renderScores();
+      syncPads();
+      later(nextRound, 2500);
+    }
+
+    function results() {
+      phase = 'results';
+      setBg();
+      const best = ranking()[0];
+      const p = Party.player(best);
+      $('round').textContent = 'Final';
+      $('big').textContent = p ? `🏆 ${p.name}` : 'Game over';
+      $('sub').textContent = 'Press "Again" or "Menu" on your phone.';
+      renderScores();
+      syncPads();
+    }
+
+    Party.on('init', reset);
+    Party.on('players', renderScores);
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      if (!data.tap) return;
+      const p = players.get(pid);
+      if (!p || p.out) return;
+      if (phase === 'wait') {
+        p.out = true;
+        Party.send(pid, { phase: 'early' });
+        renderScores();
+        if ([...players.values()].every((x) => x.out)) endRound(null);
+      } else if (phase === 'go') {
+        endRound(pid, performance.now() - goAt);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Turbo Tap</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); }
+    .game-root { padding: 4vh 4vw; gap: 3vh; }
+    h1 { margin: 0; font-size: 2.2em; }
+    .status { font-size: 1.4em; color: var(--muted); min-height: 1.5em; }
+    .track { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.6vh; }
+    .lane { position: relative; height: 7vh; background: var(--bg-2); border-radius: 999px; border: 2px solid var(--line); }
+    .lane::after { content: '🏁'; position: absolute; right: 1vw; top: 50%; transform: translateY(-50%); font-size: 1.4em; }
+    .runner { position: absolute; top: 50%; left: 0; transform: translate(0, -50%); display: flex; align-items: center; gap: 0.5em; transition: left 0.12s ease-out; }
+    .runner .avatar { font-size: 1.1em; }
+    .runner b { white-space: nowrap; }
+    .count { position: fixed; inset: 0; display: grid; place-items: center; font-size: 22vmin; font-weight: 700; color: var(--accent); pointer-events: none; text-shadow: 0 8px 0 rgba(0,0,0,0.3); }
+    .results { display: grid; gap: 1.2vh; max-width: 900px; width: 100%; margin: 0 auto; }
+    .row { display: flex; align-items: center; gap: 1em; background: var(--card); border-radius: var(--radius); padding: 0.6em 1em; font-size: 1.3em; }
+    .row .place { width: 2em; font-weight: 700; color: var(--accent); }
+    .row .grow { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="game-root">
+    <div>
+      <h1>⚡ Turbo Tap</h1>
+      <div class="status" id="status"></div>
+    </div>
+    <div class="track" id="track"></div>
+  </div>
+  <div class="count hidden" id="count"></div>
+
+  <script src="/sdk.js"></script>
+  <script>
+    const GOAL = 60;
+    const $ = (id) => document.getElementById(id);
+    let phase = 'intro';
+    let racers = new Map(); // pid -> { taps, finishedAt }
+    let order = [];
+    let startedAt = 0;
+    let timers = [];
+
+    function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+    function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+
+    function padState(pid) {
+      const r = racers.get(pid);
+      if (phase === 'intro' || phase === 'countdown') return { phase: r ? 'ready' : 'spectate' };
+      if (phase === 'race') {
+        if (!r) return { phase: 'spectate' };
+        return r.finishedAt ? { phase: 'done', place: order.indexOf(pid) + 1 } : { phase: 'go' };
+      }
+      return { phase: 'results', place: order.indexOf(pid) + 1 || null };
+    }
+    function syncPads() { Party.players.forEach((p) => Party.send(p.pid, padState(p.pid))); }
+
+    function reset() {
+      clearTimers();
+      phase = 'intro';
+      racers = new Map(Party.players.map((p) => [p.pid, { taps: 0, finishedAt: 0 }]));
+      order = [];
+      $('status').textContent = `First to ${GOAL} taps wins. Get your thumbs ready!`;
+      render();
+      syncPads();
+      later(countdown, 3000);
+    }
+
+    function countdown() {
+      phase = 'countdown';
+      let n = 3;
+      const tick = () => {
+        $('count').classList.remove('hidden');
+        $('count').textContent = n || 'GO!';
+        Party.broadcast({ phase: 'count', n });
+        if (n === 0) {
+          phase = 'race';
+          startedAt = performance.now();
+          syncPads();
+          $('status').textContent = 'TAP TAP TAP!';
+          later(() => $('count').classList.add('hidden'), 700);
+          later(finish, 30000); // hard stop
+          return;
+        }
+        n--;
+        later(tick, 800);
+      };
+      tick();
+    }
+
+    function finish() {
+      if (phase !== 'race') return;
+      clearTimers();
+      phase = 'results';
+      // Unfinished racers are ranked by distance.
+      const rest = [...racers].filter(([pid]) => !order.includes(pid)).sort((a, b) => b[1].taps - a[1].taps).map(([pid]) => pid);
+      order.push(...rest);
+      $('status').textContent = 'Results! Press "Again" or "Menu" on your phone.';
+      renderResults();
+      syncPads();
+    }
+
+    function render() {
+      $('track').innerHTML = [...racers.keys()].map((pid) => {
+        const p = Party.player(pid) || { name: '?', color: '#888' };
+        return `<div class="lane"><div class="runner" id="r-${pid}" style="left:0%">
+          <div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><b>${esc(p.name)}</b></div></div>`;
+      }).join('');
+    }
+
+    function move(pid) {
+      const el = document.getElementById(`r-${pid}`);
+      if (el) el.style.left = `${(racers.get(pid).taps / GOAL) * 82}%`;
+    }
+
+    function renderResults() {
+      const medals = ['🥇', '🥈', '🥉'];
+      $('track').innerHTML = `<div class="results">${order.map((pid, i) => {
+        const p = Party.player(pid) || { name: '?', color: '#888' };
+        const r = racers.get(pid);
+        const t = r.finishedAt ? `${((r.finishedAt - startedAt) / 1000).toFixed(2)}s` : `${r.taps}/${GOAL}`;
+        return `<div class="row"><span class="place">${medals[i] || i + 1}</span>
+          <div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div>
+          <span class="grow">${esc(p.name)}</span><span class="muted">${t}</span></div>`;
+      }).join('')}</div>`;
+    }
+
+    Party.on('init', reset);
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      if (!data.tap || phase !== 'race') return;
+      const r = racers.get(pid);
+      if (!r || r.finishedAt) return;
+      r.taps++;
+      move(pid);
+      if (r.taps >= GOAL) {
+        r.finishedAt = performance.now();
+        order.push(pid);
+        Party.send(pid, padState(pid));
+        if (order.length === racers.size) finish();
+        else if (order.length === 1) later(finish, 8000); // stragglers get 8s more
+      }
+    });
+  </script>
+</body>
+</html>

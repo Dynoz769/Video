@@ -1,0 +1,8 @@
+[
+  { "id": "turbo-tap", "name": "Turbo Tap", "icon": "⚡", "color": "#ffb400", "min": 1, "max": 8,
+    "desc": "Mash your button. First to the finish line wins." },
+  { "id": "steady-go", "name": "Steady… GO!", "icon": "🎯", "color": "#00c2a8", "min": 1, "max": 8,
+    "desc": "Wait for green, then tap. Too early and you're out of the round." },
+  { "id": "meteor-dodge", "name": "Meteor Dodge", "icon": "☄️", "color": "#b45cff", "min": 1, "max": 8,
+    "desc": "Steer with the joystick. Last one standing wins." }
+]

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sofa Party</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    main { min-height: 100%; display: grid; place-items: center; padding: 24px 16px; }
+    .hero { text-align: center; max-width: 640px; }
+    h1 { font-size: clamp(2.6rem, 9vw, 5rem); margin: 0 0 0.2em; }
+    p { font-size: 1.15rem; line-height: 1.5; margin: 0 0 2em; }
+    .choices { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+    .choices a { text-decoration: none; font-size: 1.2rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="hero">
+      <h1 class="logo">Sofa<span>Party</span></h1>
+      <p class="muted">Open the game on a TV or laptop. Everyone joins from their phone, and the phone becomes the controller.</p>
+      <div class="choices">
+        <a class="btn" href="/tv">📺 Host on this screen</a>
+        <a class="btn ghost" href="/join">📱 Join with a code</a>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

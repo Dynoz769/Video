@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    html, body { touch-action: none; overscroll-behavior: none; }
+    .game-root { padding: 16px; gap: 20px; justify-content: center; align-items: center; text-align: center; }
+    .msg { font-size: 1.4rem; font-weight: 600; min-height: 2em; }
+    .stick { width: min(80vw, 55vh); aspect-ratio: 1; border-radius: 50%; background: var(--bg-2); border: 3px solid var(--line); position: relative; touch-action: none; }
+    .stick.off { opacity: 0.35; }
+    .knob { position: absolute; width: 38%; height: 38%; left: 31%; top: 31%; border-radius: 50%; background: var(--c, var(--accent)); box-shadow: 0 6px 0 rgba(0,0,0,0.35); }
+    .actions { display: flex; gap: 12px; }
+  </style>
+</head>
+<body>
+  <div class="game-root">
+    <div class="msg" id="msg">Look at the TV</div>
+    <div class="stick off" id="stick"><div class="knob" id="knob"></div></div>
+    <div class="actions hidden" id="actions">
+      <button class="btn" id="again">Again</button>
+      <button class="btn ghost" id="menu">Menu</button>
+    </div>
+  </div>
+  <script src="/sdk.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const ord = (n) => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th');
+    const stick = $('stick'), knob = $('knob');
+    let v = [0, 0];
+    let sent = '';
+    let active = null;
+
+    function setVec(clientX, clientY) {
+      const r = stick.getBoundingClientRect();
+      let dx = (clientX - r.left - r.width / 2) / (r.width / 2);
+      let dy = (clientY - r.top - r.height / 2) / (r.height / 2);
+      const len = Math.hypot(dx, dy);
+      if (len > 1) { dx /= len; dy /= len; }
+      v = [dx, dy];
+      knob.style.transform = `translate(${dx * 82}%, ${dy * 82}%)`;
+    }
+    stick.addEventListener('pointerdown', (e) => {
+      active = e.pointerId;
+      stick.setPointerCapture(e.pointerId);
+      setVec(e.clientX, e.clientY);
+    });
+    stick.addEventListener('pointermove', (e) => e.pointerId === active && setVec(e.clientX, e.clientY));
+    const release = (e) => {
+      if (e.pointerId !== active) return;
+      active = null;
+      v = [0, 0];
+      knob.style.transform = '';
+    };
+    stick.addEventListener('pointerup', release);
+    stick.addEventListener('pointercancel', release);
+
+    // Send the stick position about 20 times a second, only when it changes.
+    setInterval(() => {
+      const key = v.map((n) => n.toFixed(2)).join(',');
+      if (key === sent) return;
+      sent = key;
+      Party.input({ v: v.map((n) => +n.toFixed(2)) });
+    }, 50);
+
+    const TEXT = { ready: 'Get ready…', play: 'Dodge!', dead: 'Boom! 💥 You were hit.', spectate: 'Watching. You join next game!' };
+    Party.on('init', ({ me }) => {
+      knob.style.setProperty('--c', me.color);
+      Party.input({ hello: true });
+    });
+    Party.on('msg', ({ data: s }) => {
+      stick.classList.toggle('off', s.phase !== 'play');
+      stick.classList.toggle('hidden', s.phase === 'results');
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      $('msg').textContent = s.phase === 'results' ? `You came ${ord(s.place)}` : TEXT[s.phase] || '';
+      if (s.phase === 'dead') Party.vibrate(200);
+    });
+    $('again').onclick = () => Party.input({ again: true });
+    $('menu').onclick = () => Party.input({ menu: true });
+  </script>
+</body>
+</html>

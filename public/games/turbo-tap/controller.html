@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .game-root { padding: 16px; gap: 16px; justify-content: center; align-items: center; text-align: center; touch-action: manipulation; }
+    .msg { font-size: 1.5rem; font-weight: 600; min-height: 2em; }
+    .actions { display: flex; gap: 12px; }
+  </style>
+</head>
+<body>
+  <div class="game-root">
+    <div class="msg" id="msg">Look at the TV</div>
+    <button class="big-btn" id="tap" disabled>TAP</button>
+    <div class="actions hidden" id="actions">
+      <button class="btn" id="again">Again</button>
+      <button class="btn ghost" id="menu">Menu</button>
+    </div>
+  </div>
+  <script src="/sdk.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const ord = (n) => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th');
+
+    Party.on('init', ({ me }) => {
+      $('tap').style.setProperty('--c', me.color);
+      Party.input({ hello: true });
+    });
+    Party.on('msg', ({ data }) => {
+      const s = data;
+      $('actions').classList.toggle('hidden', s.phase !== 'results');
+      $('tap').classList.toggle('hidden', s.phase === 'results');
+      $('tap').disabled = s.phase !== 'go';
+      if (s.phase === 'ready') $('msg').textContent = 'Get ready…';
+      if (s.phase === 'spectate') $('msg').textContent = 'Watching this round. You join the next one!';
+      if (s.phase === 'count') $('msg').textContent = s.n ? s.n : 'GO!';
+      if (s.phase === 'go') $('msg').textContent = 'TAP AS FAST AS YOU CAN!';
+      if (s.phase === 'done') $('msg').textContent = `Finished ${ord(s.place)}! 🎉`;
+      if (s.phase === 'results') $('msg').textContent = s.place ? `You came ${ord(s.place)}` : 'Round over';
+      if (s.phase === 'count' && s.n === 0) { $('tap').disabled = false; Party.vibrate(80); }
+    });
+    // pointerdown fires faster than click and supports multi-finger mashing.
+    $('tap').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if ($('tap').disabled) return;
+      Party.input({ tap: true });
+      Party.vibrate(10);
+    });
+    $('again').onclick = () => Party.input({ again: true });
+    $('menu').onclick = () => Party.input({ menu: true });
+  </script>
+</body>
+</html>

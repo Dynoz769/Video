@@ -1,0 +1,69 @@
+:root {
+  --bg: #12101f;
+  --bg-2: #1c1932;
+  --card: #26223f;
+  --line: #3a355c;
+  --text: #f5f3ff;
+  --muted: #a9a3c9;
+  --accent: #ffcc33;
+  --accent-ink: #1a1400;
+  --good: #3ddc84;
+  --bad: #ff5a5f;
+  --radius: 18px;
+  --font: 'Fredoka', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: radial-gradient(1200px 700px at 20% -10%, #2a2150 0%, transparent 60%), var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-tap-highlight-color: transparent;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+
+.btn {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 999px;
+  padding: 0.8em 1.6em;
+  font-weight: 600;
+  box-shadow: 0 4px 0 #b88c00;
+  transition: transform 0.08s;
+}
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #b88c00; }
+.btn.ghost { background: var(--card); color: var(--text); box-shadow: 0 4px 0 #120f22; }
+
+.avatar {
+  --c: #888;
+  width: 2.4em; height: 2.4em;
+  border-radius: 50%;
+  background: var(--c);
+  display: grid; place-items: center;
+  font-weight: 700; color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  position: relative;
+  flex: none;
+}
+.avatar.off { opacity: 0.35; }
+.avatar .crown { position: absolute; top: -0.75em; font-size: 0.8em; }
+
+.logo { font-weight: 700; letter-spacing: 0.02em; }
+.logo span { color: var(--accent); }
+
+/* Shared game chrome (used inside iframes too) */
+.game-root { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+.center { display: grid; place-items: center; text-align: center; }
+.big-btn {
+  width: min(70vw, 60vh); aspect-ratio: 1; border-radius: 50%;
+  font-size: min(9vw, 7vh); font-weight: 700; color: #fff;
+  background: var(--c, var(--accent));
+  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.35), inset 0 -8px 0 rgba(0, 0, 0, 0.15);
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.big-btn:active { transform: translateY(6px); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35); }
+.big-btn[disabled] { filter: grayscale(0.8) brightness(0.6); }

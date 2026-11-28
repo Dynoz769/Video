@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Meteor Dodge</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { font-size: clamp(14px, 1.6vmax, 30px); background: #0b0a16; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    .hud { position: fixed; top: 3vh; left: 3vw; right: 3vw; display: flex; justify-content: space-between; align-items: baseline; pointer-events: none; }
+    .hud h1 { margin: 0; font-size: 1.8em; }
+    .hud .time { font-size: 1.6em; font-weight: 700; color: var(--accent); }
+    .overlay { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(11, 10, 22, 0.7); }
+    .overlay .big { font-size: 9vmin; font-weight: 700; }
+    .overlay .sub { font-size: 1.4em; color: var(--muted); margin-top: 1vh; }
+    .list { display: grid; gap: 1vh; margin-top: 3vh; min-width: 40vw; }
+    .row { display: flex; align-items: center; gap: 1em; background: var(--card); border-radius: var(--radius); padding: 0.5em 1em; font-size: 1.2em; }
+    .row .grow { flex: 1; text-align: left; }
+  </style>
+</head>
+<body>
+  <canvas id="cv"></canvas>
+  <div class="hud"><h1>☄️ Meteor Dodge</h1><div class="time" id="time"></div></div>
+  <div class="overlay" id="overlay"><div id="ovBody"></div></div>
+
+  <script src="/sdk.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const cv = $('cv');
+    const ctx = cv.getContext('2d');
+    const SPEED = 0.55; // ship speed, in screen-heights per second
+    let W = 0, H = 0, R = 0;
+    let phase = 'intro';
+    let ships = new Map(); // pid -> { x, y, vx, vy, alive, diedAt }
+    let rocks = [];
+    let startAt = 0;
+    let last = 0;
+    let spawnAcc = 0;
+    let timers = [];
+
+    function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+    function resize() {
+      W = cv.width = innerWidth * devicePixelRatio;
+      H = cv.height = innerHeight * devicePixelRatio;
+      R = H * 0.028;
+    }
+    addEventListener('resize', resize);
+    resize();
+
+    function overlay(html) {
+      $('overlay').classList.toggle('hidden', !html);
+      $('ovBody').innerHTML = html || '';
+    }
+
+    function padState(pid) {
+      const s = ships.get(pid);
+      if (!s) return { phase: 'spectate' };
+      if (phase === 'results') return { phase: 'results', place: ranking().indexOf(pid) + 1 };
+      if (phase === 'play') return { phase: s.alive ? 'play' : 'dead' };
+      return { phase: 'ready' };
+    }
+    function syncPads() { Party.players.forEach((p) => Party.send(p.pid, padState(p.pid))); }
+    function ranking() {
+      const t = (s) => (s.alive ? Infinity : s.diedAt);
+      return [...ships].sort((a, b) => t(b[1]) - t(a[1])).map(([pid]) => pid);
+    }
+
+    function reset() {
+      timers.forEach(clearTimeout);
+      timers = [];
+      const list = Party.players;
+      ships = new Map(list.map((p, i) => [p.pid, { x: (i + 1) / (list.length + 1), y: 0.8, vx: 0, vy: 0, alive: true, diedAt: 0 }]));
+      rocks = [];
+      phase = 'intro';
+      $('time').textContent = '';
+      overlay(`<div class="big">Dodge the meteors</div><div class="sub">Steer with the joystick on your phone. Last one alive wins.</div>`);
+      syncPads();
+      later(() => {
+        overlay(null);
+        phase = 'play';
+        startAt = last = performance.now();
+        spawnAcc = 0;
+        syncPads();
+      }, 3500);
+    }
+
+    function results() {
+      phase = 'results';
+      const medals = ['🥇', '🥈', '🥉'];
+      const rows = ranking().map((pid, i) => {
+        const p = Party.player(pid) || { name: '?', color: '#888' };
+        const s = ships.get(pid);
+        const t = s.alive ? 'survived' : `${((s.diedAt - startAt) / 1000).toFixed(1)}s`;
+        return `<div class="row">${medals[i] || i + 1}<div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><span class="grow">${esc(p.name)}</span><span class="muted">${t}</span></div>`;
+      }).join('');
+      overlay(`<div class="big">Game over</div><div class="list">${rows}</div><div class="sub">Press "Again" or "Menu" on your phone.</div>`);
+      syncPads();
+    }
+
+    function step(now) {
+      requestAnimationFrame(step);
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const elapsed = (now - startAt) / 1000;
+
+      if (phase === 'play') {
+        $('time').textContent = `${elapsed.toFixed(1)}s`;
+        // Meteors get faster and more frequent over time.
+        const rate = 1.2 + elapsed * 0.18;
+        spawnAcc += dt * rate;
+        while (spawnAcc >= 1) {
+          spawnAcc--;
+          const size = 0.02 + Math.random() * 0.035;
+          rocks.push({ x: Math.random(), y: -0.1, r: size, vy: 0.25 + Math.random() * 0.2 + elapsed * 0.012, vx: (Math.random() - 0.5) * 0.08, spin: Math.random() * 6 });
+        }
+        const aspect = W / H;
+        for (const s of ships.values()) {
+          if (!s.alive) continue;
+          s.x = Math.min(1, Math.max(0, s.x + (s.vx * SPEED * dt) / aspect));
+          s.y = Math.min(0.97, Math.max(0.12, s.y + s.vy * SPEED * dt));
+        }
+        for (const m of rocks) {
+          m.y += m.vy * dt;
+          m.x += m.vx * dt;
+          m.spin += dt * 2;
+        }
+        rocks = rocks.filter((m) => m.y < 1.2);
+        // Collision, in pixels.
+        for (const [pid, s] of ships) {
+          if (!s.alive) continue;
+          for (const m of rocks) {
+            const dx = (m.x - s.x) * W, dy = (m.y - s.y) * H;
+            if (Math.hypot(dx, dy) < m.r * H + R * 0.8) {
+              s.alive = false;
+              s.diedAt = now;
+              Party.send(pid, { phase: 'dead' });
+              break;
+            }
+          }
+        }
+        const alive = [...ships.values()].filter((s) => s.alive).length;
+        if (alive === 0 || (ships.size > 1 && alive === 1)) results();
+      }
+      draw();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      // Stars
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      for (let i = 0; i < 80; i++) {
+        const x = ((i * 9301 + 49297) % 233280) / 233280 * W;
+        const y = (((i * 7919) % 1000) / 1000 * H + last * 0.02 * (1 + (i % 3))) % H;
+        ctx.fillRect(x, y, 2, 2);
+      }
+      for (const m of rocks) {
+        ctx.save();
+        ctx.translate(m.x * W, m.y * H);
+        ctx.rotate(m.spin);
+        ctx.fillStyle = '#8a6a55';
+        ctx.beginPath();
+        const r = m.r * H;
+        for (let k = 0; k < 7; k++) {
+          const a = (k / 7) * Math.PI * 2;
+          const rr = r * (0.8 + ((k * 37) % 5) / 20);
+          ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = 'rgba(0,0,0,0.2)';
+        ctx.beginPath();
+        ctx.arc(r * 0.25, -r * 0.2, r * 0.25, 0, 7);
+        ctx.fill();
+        ctx.restore();
+      }
+      for (const [pid, s] of ships) {
+        const p = Party.player(pid) || { name: '?', color: '#888' };
+        const x = s.x * W, y = s.y * H;
+        ctx.globalAlpha = s.alive ? 1 : 0.25;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(x, y, R, 0, 7);
+        ctx.fill();
+        ctx.lineWidth = R * 0.18;
+        ctx.strokeStyle = '#fff';
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = `600 ${R * 0.9}px Fredoka, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(p.name, x, y + R * 2.1);
+        ctx.globalAlpha = 1;
+      }
+    }
+    requestAnimationFrame(step);
+
+    Party.on('init', reset);
+    Party.on('input', ({ pid, data }) => {
+      if (data.hello) return Party.send(pid, padState(pid));
+      if (data.menu && phase === 'results') return Party.end();
+      if (data.again && phase === 'results') return reset();
+      const s = ships.get(pid);
+      if (s && Array.isArray(data.v)) {
+        s.vx = Math.max(-1, Math.min(1, +data.v[0] || 0));
+        s.vy = Math.max(-1, Math.min(1, +data.v[1] || 0));
+      }
+    });
+  </script>
+</body>
+</html>
