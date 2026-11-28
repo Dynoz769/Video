@@ -52,6 +52,7 @@ function onMessage(m) {
   switch (m.t) {
     case 'joined':
       me = m.me;
+      I18N.set(m.lang);
       session.pid = me.pid;
       ls.set(`sp-pid-${m.code}`, me.pid);
       ls.set('sp-name', me.name);
@@ -69,13 +70,17 @@ function onMessage(m) {
         session.pid = null;
         return wsSend({ t: 'join', ...session });
       }
-      leave(m.error);
+      leave(t(`err_${m.error}`));
       break;
     case 'players':
       players = m.players;
       leader = m.leader;
       renderLobby();
       toFrame({ type: 'players', players });
+      break;
+    case 'lang':
+      I18N.set(m.lang);
+      renderLobby();
       break;
     case 'game':
       setGame(m.id);
@@ -84,7 +89,7 @@ function onMessage(m) {
       toFrame({ type: 'msg', data: m.data });
       break;
     case 'closed':
-      leave('The TV closed this room.');
+      leave(t('closed'));
       break;
   }
 }
@@ -108,8 +113,8 @@ function renderLobby() {
   const isLeader = leader === me.pid;
   $('me').innerHTML = `
     <div class="avatar" style="--c:${self.color}">${isLeader ? '<span class="crown">👑</span>' : ''}${esc(self.name[0].toUpperCase())}</div>
-    <div class="grow"><b>${esc(self.name)}</b><div class="muted">${players.filter((p) => p.online).length} in room · ${esc(session?.code || '')}</div></div>
-    <button class="btn ghost" id="leaveBtn" style="padding:0.5em 1em">Leave</button>`;
+    <div class="grow"><b>${esc(self.name)}</b><div class="muted">${esc(t('in_room', { n: players.filter((p) => p.online).length }))} · ${esc(session?.code || '')}</div></div>
+    <button class="btn ghost" id="leaveBtn" style="padding:0.5em 1em">${esc(t('leave'))}</button>`;
   $('leaveBtn').onclick = () => {
     wsSend({ t: 'leave' });
     ls.set(`sp-pid-${session.code}`, null);
@@ -118,13 +123,13 @@ function renderLobby() {
 
   if (isLeader) {
     $('menu').innerHTML =
-      `<h2>👑 You pick the game</h2>` +
+      `<h2>${esc(t('you_pick'))}</h2>` +
       games
-        .map((g) => `<button class="g" style="--c:${g.color}" data-id="${g.id}"><span class="icon">${g.icon}</span><span><b>${esc(g.name)}</b><small>${esc(g.desc)}</small></span></button>`)
+        .map((g) => `<button class="g" style="--c:${g.color}" data-id="${g.id}"><span class="icon">${g.icon}</span><span><b>${esc(tr(g.name))}</b><small>${esc(tr(g.desc))}</small></span></button>`)
         .join('');
   } else {
     const l = players.find((p) => p.pid === leader);
-    $('menu').innerHTML = `<div class="wait muted">Look at the TV <span class="dot">📺</span><br>${l ? `${esc(l.name)} is picking a game…` : 'Waiting for a game…'}</div>`;
+    $('menu').innerHTML = `<div class="wait muted">${esc(t('look_tv'))} <span class="dot">📺</span><br>${esc(l ? t('leader_picking', { name: l.name }) : t('waiting_game'))}</div>`;
   }
 }
 
@@ -159,7 +164,7 @@ window.addEventListener('message', (e) => {
   if (m.type === 'ready') {
     frameReady = true;
     const self = players.find((p) => p.pid === me.pid) || me;
-    $('frame').contentWindow.postMessage({ party: true, type: 'init', me: self, players }, '*');
+    $('frame').contentWindow.postMessage({ party: true, type: 'init', me: self, players, lang: I18N.lang }, '*');
     queue.splice(0).forEach(toFrame);
   } else if (m.type === 'input') {
     wsSend({ t: 'input', data: m.data });
@@ -181,11 +186,13 @@ $('joinForm').onsubmit = (e) => {
   e.preventDefault();
   const code = $('code').value.trim().toUpperCase();
   const name = $('name').value.trim();
-  if (code.length !== 6) return void ($('err').textContent = 'The code has 6 characters.');
+  if (code.length !== 6) return void ($('err').textContent = t('code_len'));
   $('err').textContent = '';
   session = { code, name, pid: ls.get(`sp-pid-${code}`) };
   connect();
 };
+
+$('langSwitch').onclick = (e) => e.target.dataset.lang && I18N.set(e.target.dataset.lang);
 
 const urlCode = new URLSearchParams(location.search).get('code');
 if (urlCode) $('code').value = urlCode.toUpperCase();

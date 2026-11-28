@@ -17,17 +17,17 @@
 </head>
 <body>
   <div class="game-root">
-    <div class="msg" id="msg">Look at the TV</div>
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
     <div class="stick off" id="stick"><div class="knob" id="knob"></div></div>
     <div class="actions hidden" id="actions">
-      <button class="btn" id="again">Again</button>
-      <button class="btn ghost" id="menu">Menu</button>
+      <button class="btn" id="again" data-i18n="again"></button>
+      <button class="btn ghost" id="menu" data-i18n="menu"></button>
     </div>
   </div>
+  <script src="/i18n.js"></script>
   <script src="/sdk.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
-    const ord = (n) => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th');
     const stick = $('stick'), knob = $('knob');
     let v = [0, 0];
     let sent = '';
@@ -65,7 +65,7 @@
       Party.input({ v: v.map((n) => +n.toFixed(2)) });
     }, 50);
 
-    const TEXT = { ready: 'Get ready…', play: 'Dodge!', dead: 'Boom! 💥 You were hit.', spectate: 'Watching. You join next game!' };
+    const TEXT = { ready: 'get_ready', play: 'md_pad_play', dead: 'md_pad_dead', spectate: 'spectate' };
     Party.on('init', ({ me }) => {
       knob.style.setProperty('--c', me.color);
       Party.input({ hello: true });
@@ -74,7 +74,7 @@
       stick.classList.toggle('off', s.phase !== 'play');
       stick.classList.toggle('hidden', s.phase === 'results');
       $('actions').classList.toggle('hidden', s.phase !== 'results');
-      $('msg').textContent = s.phase === 'results' ? `You came ${ord(s.place)}` : TEXT[s.phase] || '';
+      $('msg').textContent = s.phase === 'results' ? t('you_came', { place: I18N.place(s.place) }) : TEXT[s.phase] ? t(TEXT[s.phase]) : '';
       if (s.phase === 'dead') Party.vibrate(200);
     });
     $('again').onclick = () => Party.input({ again: true });

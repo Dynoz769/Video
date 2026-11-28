@@ -33,6 +33,7 @@
   </div>
   <div class="count hidden" id="count"></div>
 
+  <script src="/i18n.js"></script>
   <script src="/sdk.js"></script>
   <script>
     const GOAL = 60;
@@ -62,7 +63,7 @@
       phase = 'intro';
       racers = new Map(Party.players.map((p) => [p.pid, { taps: 0, finishedAt: 0 }]));
       order = [];
-      $('status').textContent = `First to ${GOAL} taps wins. Get your thumbs ready!`;
+      $('status').textContent = t('tt_intro', { n: GOAL });
       render();
       syncPads();
       later(countdown, 3000);
@@ -73,13 +74,13 @@
       let n = 3;
       const tick = () => {
         $('count').classList.remove('hidden');
-        $('count').textContent = n || 'GO!';
+        $('count').textContent = n || t('go');
         Party.broadcast({ phase: 'count', n });
         if (n === 0) {
           phase = 'race';
           startedAt = performance.now();
           syncPads();
-          $('status').textContent = 'TAP TAP TAP!';
+          $('status').textContent = t('tt_go');
           later(() => $('count').classList.add('hidden'), 700);
           later(finish, 30000); // hard stop
           return;
@@ -97,7 +98,7 @@
       // Unfinished racers are ranked by distance.
       const rest = [...racers].filter(([pid]) => !order.includes(pid)).sort((a, b) => b[1].taps - a[1].taps).map(([pid]) => pid);
       order.push(...rest);
-      $('status').textContent = 'Results! Press "Again" or "Menu" on your phone.';
+      $('status').textContent = t('tt_results');
       renderResults();
       syncPads();
     }

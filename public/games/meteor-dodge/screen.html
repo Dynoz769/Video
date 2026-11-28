@@ -21,9 +21,10 @@
 </head>
 <body>
   <canvas id="cv"></canvas>
-  <div class="hud"><h1>☄️ Meteor Dodge</h1><div class="time" id="time"></div></div>
+  <div class="hud"><h1 id="title">☄️ Meteor Dodge</h1><div class="time" id="time"></div></div>
   <div class="overlay" id="overlay"><div id="ovBody"></div></div>
 
+  <script src="/i18n.js"></script>
   <script src="/sdk.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
@@ -74,7 +75,8 @@
       rocks = [];
       phase = 'intro';
       $('time').textContent = '';
-      overlay(`<div class="big">Dodge the meteors</div><div class="sub">Steer with the joystick on your phone. Last one alive wins.</div>`);
+      $('title').textContent = `☄️ ${t('md_title')}`;
+      overlay(`<div class="big">${esc(t('md_intro'))}</div><div class="sub">${esc(t('md_rules'))}</div>`);
       syncPads();
       later(() => {
         overlay(null);
@@ -91,10 +93,10 @@
       const rows = ranking().map((pid, i) => {
         const p = Party.player(pid) || { name: '?', color: '#888' };
         const s = ships.get(pid);
-        const t = s.alive ? 'survived' : `${((s.diedAt - startAt) / 1000).toFixed(1)}s`;
-        return `<div class="row">${medals[i] || i + 1}<div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><span class="grow">${esc(p.name)}</span><span class="muted">${t}</span></div>`;
+        const time = s.alive ? t('md_survived') : `${((s.diedAt - startAt) / 1000).toFixed(1)}s`;
+        return `<div class="row">${medals[i] || i + 1}<div class="avatar" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><span class="grow">${esc(p.name)}</span><span class="muted">${time}</span></div>`;
       }).join('');
-      overlay(`<div class="big">Game over</div><div class="list">${rows}</div><div class="sub">Press "Again" or "Menu" on your phone.</div>`);
+      overlay(`<div class="big">${esc(t('game_over'))}</div><div class="list">${rows}</div><div class="sub">${esc(t('press_again'))}</div>`);
       syncPads();
     }
 

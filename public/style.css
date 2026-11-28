@@ -67,3 +67,8 @@ button { cursor: pointer; border: 0; }
 }
 .big-btn:active { transform: translateY(6px); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35); }
 .big-btn[disabled] { filter: grayscale(0.8) brightness(0.6); }
+
+/* EN | BM language switch */
+.lang-switch { display: inline-flex; background: var(--card); border-radius: 999px; padding: 4px; gap: 2px; }
+.lang-switch button { background: transparent; border-radius: 999px; padding: 0.3em 0.8em; font-weight: 600; color: var(--muted); }
+.lang-switch button.on { background: var(--accent); color: var(--accent-ink); }

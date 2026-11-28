@@ -18,6 +18,7 @@ const Party = (() => {
     const m = e.data;
     if (m.players) state.players = m.players;
     if (m.me) state.me = m.me;
+    if (m.type === 'init' && m.lang && typeof I18N !== 'undefined') I18N.set(m.lang);
     for (const fn of handlers[m.type] || []) fn(m);
   });
 

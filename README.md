@@ -16,6 +16,10 @@ The server prints two addresses:
 
 The phones and the TV must be on the same Wi-Fi network. The first player to join gets the 👑 and picks the game from their phone. You can also click a game on the TV.
 
+## Languages
+
+English and Bahasa Melayu. Use the **EN | BM** switch on the TV; every phone in the room follows the TV's language. A first-time visitor whose device is set to Malay gets BM automatically. All text lives in `public/i18n.js`.
+
 ## Games
 
 | Game | How to play |
@@ -40,7 +44,7 @@ The phones and the TV must be on the same Wi-Fi network. The first player to joi
 ## Add a game
 
 1. Add an entry to `public/games/games.json`.
-2. Create `public/games/<id>/screen.html` and `controller.html`, and load `/sdk.js` in both.
+2. Create `public/games/<id>/screen.html` and `controller.html`, and load `/i18n.js` then `/sdk.js` in both. Add the game's text to `public/i18n.js` and show it with `t('key')`.
 
 ```js
 // screen.html (TV)

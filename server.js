@@ -11,6 +11,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const MAX_PLAYERS = 8;
 const HOST_GRACE_MS = 60_000;
 const COLORS = ['#ff5a5f', '#ffb400', '#00c2a8', '#3d8bfd', '#b45cff', '#ff7ac6', '#7ed957', '#ff8c42'];
+const LANGS = ['en', 'ms'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const GAMES = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'games', 'games.json'), 'utf8'));
 
@@ -75,10 +76,11 @@ function handle(ws, msg) {
       // Reclaim an existing room after a reconnect, otherwise create one.
       let r = msg.code && rooms.get(msg.code);
       if (!r || r.hostKey !== msg.key) {
-        r = { code: newCode(), hostKey: crypto.randomUUID(), players: new Map(), game: null, leader: null };
+        r = { code: newCode(), hostKey: crypto.randomUUID(), players: new Map(), game: null, leader: null, lang: 'en' };
         rooms.set(r.code, r);
       }
       clearTimeout(r.hostGoneTimer);
+      if (LANGS.includes(msg.lang)) r.lang = msg.lang;
       if (r.host && r.host !== ws) r.host.close();
       r.host = ws;
       ws.room = r;
@@ -89,10 +91,10 @@ function handle(ws, msg) {
     }
     case 'join': {
       const r = rooms.get(String(msg.code || '').toUpperCase());
-      if (!r) return send(ws, { t: 'error', error: 'Room not found. Check the code on the TV.' });
+      if (!r) return send(ws, { t: 'error', error: 'not_found' });
       let p = msg.pid && r.players.get(msg.pid);
       if (!p) {
-        if (r.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', error: 'This room is full.' });
+        if (r.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', error: 'full' });
         const name = String(msg.name || '').trim().slice(0, 12) || `Player ${r.players.size + 1}`;
         const used = new Set([...r.players.values()].map((x) => x.color));
         p = { pid: crypto.randomUUID(), name, color: COLORS.find((c) => !used.has(c)) || COLORS[0] };
@@ -104,7 +106,7 @@ function handle(ws, msg) {
       ws.role = 'player';
       ws.pid = p.pid;
       pickLeader(r);
-      send(ws, { t: 'joined', code: r.code, me: publicPlayer(p), game: r.game });
+      send(ws, { t: 'joined', code: r.code, me: publicPlayer(p), game: r.game, lang: r.lang });
       send(r.host, { t: 'player_in', pid: p.pid });
       syncRoster(r);
       return;
@@ -121,6 +123,9 @@ function handle(ws, msg) {
     } else if (msg.t === 'game') {
       room.game = GAMES.some((g) => g.id === msg.id) ? msg.id : null;
       for (const p of room.players.values()) send(p.ws, { t: 'game', id: room.game });
+    } else if (msg.t === 'lang' && LANGS.includes(msg.lang)) {
+      room.lang = msg.lang;
+      for (const p of room.players.values()) send(p.ws, { t: 'lang', lang: room.lang });
     } else if (msg.t === 'kick') {
       const p = room.players.get(msg.pid);
       if (p) {

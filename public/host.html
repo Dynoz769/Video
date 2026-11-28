@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
+  <script src="/i18n.js"></script>
   <style>
     body { overflow: hidden; font-size: clamp(14px, 1.6vmax, 30px); }
     .tv { height: 100vh; display: grid; grid-template-rows: auto 1fr auto; padding: 2.5vh 3vw; gap: 2.5vh; }
@@ -61,39 +62,42 @@
   <div class="tv">
     <header>
       <div class="logo">Sofa<span>Party</span></div>
-      <div class="pill"><span class="muted">Room</span><span class="code-chip" id="codeChip">······</span></div>
+      <div style="display:flex;gap:1em;align-items:center">
+        <div class="lang-switch" id="langSwitch"><button data-lang="en">EN</button><button data-lang="ms">BM</button></div>
+        <div class="pill"><span class="muted" data-i18n="room"></span><span class="code-chip" id="codeChip">······</span></div>
+      </div>
     </header>
 
     <section class="lobby">
       <div class="join-card">
         <div class="qr"><img id="qr" alt="QR code to join this room"></div>
         <div>
-          <h2>Grab your phone to play</h2>
-          <div class="muted">Scan the QR code, or open</div>
+          <h2 data-i18n="grab_phone"></h2>
+          <div class="muted" data-i18n="scan_or_open"></div>
           <div class="url" id="joinUrl"></div>
-          <div class="muted" style="margin-top:0.6em">and enter this code</div>
+          <div class="muted" style="margin-top:0.6em" data-i18n="enter_code"></div>
           <div class="code" id="code"><span>···</span><span>···</span></div>
         </div>
       </div>
       <div class="players">
-        <h3 id="playersTitle">Players</h3>
+        <h3 id="playersTitle"></h3>
         <div class="roster" id="roster"></div>
       </div>
     </section>
 
     <section class="catalog">
-      <h3 id="catalogHint">Pick a game</h3>
+      <h3 id="catalogHint"></h3>
       <div class="grid" id="games"></div>
     </section>
   </div>
 
   <div class="stage" id="stage">
     <iframe id="frame" title="Game" allow="autoplay"></iframe>
-    <button class="btn ghost quit" id="quit">✕ Back to menu</button>
+    <button class="btn ghost quit" id="quit" data-i18n="back_menu"></button>
   </div>
 
   <div class="toast hidden" id="toast"></div>
-  <div class="offline hidden" id="offline">Reconnecting…</div>
+  <div class="offline hidden" id="offline" data-i18n="reconnecting"></div>
 
   <script src="/host.js"></script>
 </body>

@@ -24,11 +24,12 @@
 </head>
 <body>
   <div class="game-root">
-    <header><h1>🎯 Steady… GO!</h1><div class="round" id="round"></div></header>
+    <header><h1 data-i18n="sg_title"></h1><div class="round" id="round"></div></header>
     <div class="signal"><div><div class="big" id="big"></div><div class="sub" id="sub"></div></div></div>
     <div class="scores" id="scores"></div>
   </div>
 
+  <script src="/i18n.js"></script>
   <script src="/sdk.js"></script>
   <script>
     const ROUNDS = 5;
@@ -66,8 +67,8 @@
       round = 0;
       phase = 'intro';
       setBg();
-      $('big').textContent = 'Wait for GREEN';
-      $('sub').textContent = `Then tap first. Tap early and you sit out the round. ${ROUNDS} rounds.`;
+      $('big').textContent = t('sg_wait_green');
+      $('sub').textContent = t('sg_rules', { n: ROUNDS });
       renderScores();
       syncPads();
       later(nextRound, 4000);
@@ -76,11 +77,11 @@
     function nextRound() {
       if (round >= ROUNDS) return results();
       round++;
-      $('round').textContent = `Round ${round} / ${ROUNDS}`;
+      $('round').textContent = t('sg_round', { r: round, n: ROUNDS });
       players.forEach((p) => (p.out = false));
       phase = 'wait';
       setBg('wait');
-      $('big').textContent = 'Steady…';
+      $('big').textContent = t('sg_steady');
       $('sub').textContent = '';
       renderScores();
       syncPads();
@@ -91,7 +92,7 @@
       phase = 'go';
       goAt = performance.now();
       setBg('go');
-      $('big').textContent = 'GO!';
+      $('big').textContent = t('go');
       syncPads();
       later(() => endRound(null), 3000);
     }
@@ -103,10 +104,10 @@
       if (winner) {
         players.get(winner).score++;
         const p = Party.player(winner);
-        $('big').textContent = `${p ? p.name : '?'} wins!`;
+        $('big').textContent = t('sg_wins', { name: p ? p.name : '?' });
         $('sub').textContent = `${Math.round(ms)} ms`;
       } else {
-        $('big').textContent = 'Nobody scored';
+        $('big').textContent = t('sg_nobody');
         $('sub').textContent = '';
       }
       renderScores();
@@ -119,9 +120,9 @@
       setBg();
       const best = ranking()[0];
       const p = Party.player(best);
-      $('round').textContent = 'Final';
-      $('big').textContent = p ? `🏆 ${p.name}` : 'Game over';
-      $('sub').textContent = 'Press "Again" or "Menu" on your phone.';
+      $('round').textContent = t('sg_final');
+      $('big').textContent = p ? `🏆 ${p.name}` : t('game_over');
+      $('sub').textContent = t('press_again');
       renderScores();
       syncPads();
     }

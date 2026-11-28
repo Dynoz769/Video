@@ -63,6 +63,14 @@ const SHOTS = process.env.SHOTS; // optional folder for screenshots
     await tv.waitForSelector('#stage:not(.on)', { state: 'attached' });
     await a.waitForSelector('#pad.hidden', { state: 'attached' });
 
+    // Switch the TV to Malay: phones follow, and games load in Malay.
+    await tv.click('#langSwitch [data-lang="ms"]');
+    await tv.waitForFunction(() => document.getElementById('catalogHint').textContent.includes('memilih permainan'));
+    await a.waitForFunction(() => document.getElementById('menu').textContent.includes('Anda pilih permainan'));
+    await b.waitForFunction(() => document.getElementById('menu').textContent.includes('Lihat ke TV'));
+    if (SHOTS) await tv.screenshot({ path: `${SHOTS}/tv-lobby-ms.png` });
+    if (SHOTS) await b.screenshot({ path: `${SHOTS}/phone-lobby-ms.png` });
+
     // Smoke-test the other two games load on both screens.
     for (const id of ['steady-go', 'meteor-dodge']) {
       await a.click(`#menu .g[data-id="${id}"]`);

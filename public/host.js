@@ -41,7 +41,7 @@ function connect() {
   ws.onopen = () => {
     retry = 0;
     $('offline').classList.add('hidden');
-    wsSend({ t: 'host', code: load('sp-code'), key: load('sp-key') });
+    wsSend({ t: 'host', code: load('sp-code'), key: load('sp-key'), lang: I18N.lang });
   };
   ws.onclose = () => {
     $('offline').classList.remove('hidden');
@@ -67,7 +67,7 @@ function onMessage(m) {
       break;
     case 'player_in': {
       const p = players.find((x) => x.pid === m.pid);
-      if (p) toast(`${p.name} joined`);
+      if (p) toast(t('joined_toast', { name: p.name }));
       break;
     }
     case 'input':
@@ -100,20 +100,20 @@ function avatar(p) {
 
 function renderRoster() {
   const online = players.filter((p) => p.online);
-  $('playersTitle').textContent = `Players (${online.length}/8)`;
+  $('playersTitle').textContent = t('players_count', { n: online.length });
   $('roster').innerHTML = players.length
     ? players.map((p) => `<div class="p">${avatar(p)}<small>${esc(p.name)}</small></div>`).join('')
-    : `<div class="empty muted">Waiting for players to join…</div>`;
+    : `<div class="empty muted">${esc(t('waiting_players'))}</div>`;
   const leader = players.find((p) => p.leader);
-  $('catalogHint').textContent = leader ? `${leader.name} 👑 picks the game from their phone (or click one here)` : 'Pick a game';
+  $('catalogHint').textContent = leader ? t('leader_picks', { name: leader.name }) : t('pick_game');
 }
 
 function renderGames() {
   $('games').innerHTML = games
     .map(
       (g) => `<button class="game" style="--c:${g.color}" data-id="${g.id}">
-        <span class="icon">${g.icon}</span><b>${esc(g.name)}</b><small>${esc(g.desc)}</small>
-        <small>${g.min}–${g.max} players</small></button>`
+        <span class="icon">${g.icon}</span><b>${esc(tr(g.name))}</b><small>${esc(tr(g.desc))}</small>
+        <small>${esc(t('player_range', g))}</small></button>`
     )
     .join('');
   $('games').onclick = (e) => {
@@ -126,7 +126,7 @@ function startGame(id) {
   const g = games.find((x) => x.id === id);
   if (!g) return;
   const online = players.filter((p) => p.online).length;
-  if (online < g.min) return toast(`${g.name} needs at least ${g.min} player${g.min > 1 ? 's' : ''}`);
+  if (online < g.min) return toast(t('needs_players', { game: tr(g.name), n: g.min }));
   current = id;
   frameReady = false;
   queue = [];
@@ -155,7 +155,7 @@ window.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type === 'ready') {
     frameReady = true;
-    $('frame').contentWindow.postMessage({ party: true, type: 'init', players }, '*');
+    $('frame').contentWindow.postMessage({ party: true, type: 'init', players, lang: I18N.lang }, '*');
     queue.splice(0).forEach(toFrame);
   } else if (m.type === 'to') {
     wsSend({ t: 'to', pid: m.pid, data: m.data });
@@ -165,6 +165,15 @@ window.addEventListener('message', (e) => {
 });
 
 $('quit').onclick = () => closeGame();
+
+$('langSwitch').onclick = (e) => {
+  const lang = e.target.dataset.lang;
+  if (!lang || lang === I18N.lang) return;
+  I18N.set(lang);
+  wsSend({ t: 'lang', lang }); // phones follow the TV's language
+  renderRoster();
+  renderGames();
+};
 
 fetch('/games/games.json')
   .then((r) => r.json())

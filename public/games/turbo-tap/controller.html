@@ -13,17 +13,17 @@
 </head>
 <body>
   <div class="game-root">
-    <div class="msg" id="msg">Look at the TV</div>
-    <button class="big-btn" id="tap" disabled>TAP</button>
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <button class="big-btn" id="tap" disabled data-i18n="tap"></button>
     <div class="actions hidden" id="actions">
-      <button class="btn" id="again">Again</button>
-      <button class="btn ghost" id="menu">Menu</button>
+      <button class="btn" id="again" data-i18n="again"></button>
+      <button class="btn ghost" id="menu" data-i18n="menu"></button>
     </div>
   </div>
+  <script src="/i18n.js"></script>
   <script src="/sdk.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
-    const ord = (n) => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th');
 
     Party.on('init', ({ me }) => {
       $('tap').style.setProperty('--c', me.color);
@@ -34,12 +34,12 @@
       $('actions').classList.toggle('hidden', s.phase !== 'results');
       $('tap').classList.toggle('hidden', s.phase === 'results');
       $('tap').disabled = s.phase !== 'go';
-      if (s.phase === 'ready') $('msg').textContent = 'Get ready…';
-      if (s.phase === 'spectate') $('msg').textContent = 'Watching this round. You join the next one!';
-      if (s.phase === 'count') $('msg').textContent = s.n ? s.n : 'GO!';
-      if (s.phase === 'go') $('msg').textContent = 'TAP AS FAST AS YOU CAN!';
-      if (s.phase === 'done') $('msg').textContent = `Finished ${ord(s.place)}! 🎉`;
-      if (s.phase === 'results') $('msg').textContent = s.place ? `You came ${ord(s.place)}` : 'Round over';
+      if (s.phase === 'ready') $('msg').textContent = t('get_ready');
+      if (s.phase === 'spectate') $('msg').textContent = t('spectate');
+      if (s.phase === 'count') $('msg').textContent = s.n ? s.n : t('go');
+      if (s.phase === 'go') $('msg').textContent = t('tt_pad_go');
+      if (s.phase === 'done') $('msg').textContent = t('tt_finished', { place: I18N.place(s.place) });
+      if (s.phase === 'results') $('msg').textContent = s.place ? t('you_came', { place: I18N.place(s.place) }) : t('round_over');
       if (s.phase === 'count' && s.n === 0) { $('tap').disabled = false; Party.vibrate(80); }
     });
     // pointerdown fires faster than click and supports multi-finger mashing.

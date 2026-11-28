@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
+  <script src="/i18n.js"></script>
   <style>
     main { min-height: 100%; display: grid; place-items: center; padding: 24px 16px; }
     .hero { text-align: center; max-width: 640px; }
@@ -19,11 +20,12 @@
 <body>
   <main>
     <div class="hero">
+      <div class="lang-switch" style="margin-bottom:24px"><button data-lang="en" onclick="I18N.set('en')">EN</button><button data-lang="ms" onclick="I18N.set('ms')">BM</button></div>
       <h1 class="logo">Sofa<span>Party</span></h1>
-      <p class="muted">Open the game on a TV or laptop. Everyone joins from their phone, and the phone becomes the controller.</p>
+      <p class="muted" data-i18n="tagline"></p>
       <div class="choices">
-        <a class="btn" href="/tv">📺 Host on this screen</a>
-        <a class="btn ghost" href="/join">📱 Join with a code</a>
+        <a class="btn" href="/tv" data-i18n="host_here"></a>
+        <a class="btn ghost" href="/join" data-i18n="join_code"></a>
       </div>
     </div>
   </main>

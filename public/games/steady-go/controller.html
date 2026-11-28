@@ -16,25 +16,20 @@
 </head>
 <body>
   <div class="game-root">
-    <div class="msg" id="msg">Look at the TV</div>
-    <button class="big-btn" id="tap" disabled>TAP</button>
+    <div class="msg" id="msg" data-i18n="look_tv"></div>
+    <button class="big-btn" id="tap" disabled data-i18n="tap"></button>
     <div class="actions hidden" id="actions">
-      <button class="btn" id="again">Again</button>
-      <button class="btn ghost" id="menu">Menu</button>
+      <button class="btn" id="again" data-i18n="again"></button>
+      <button class="btn ghost" id="menu" data-i18n="menu"></button>
     </div>
   </div>
+  <script src="/i18n.js"></script>
   <script src="/sdk.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
-    const ord = (n) => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th');
     const TEXT = {
-      intro: 'Wait for green, then tap!',
-      wait: 'Steady…',
-      go: 'TAP NOW!',
-      between: 'Next round coming…',
-      early: 'Too early! 🙈 Sit this one out.',
-      out: 'Out this round',
-      spectate: 'Watching. You join next game!',
+      intro: 'sg_pad_intro', wait: 'sg_steady', go: 'sg_pad_go', between: 'sg_pad_between',
+      early: 'sg_pad_early', out: 'sg_pad_out', spectate: 'spectate',
     };
 
     Party.on('init', ({ me }) => {
@@ -47,7 +42,7 @@
       $('tap').classList.toggle('hidden', s.phase === 'results');
       // Enabled during "wait" on purpose: tapping early is the risk.
       $('tap').disabled = !(s.phase === 'wait' || s.phase === 'go');
-      $('msg').textContent = s.phase === 'results' ? `You came ${ord(s.place)} with ${s.score} pts` : TEXT[s.phase] || '';
+      $('msg').textContent = s.phase === 'results' ? t('sg_pad_result', { place: I18N.place(s.place), score: s.score }) : TEXT[s.phase] ? t(TEXT[s.phase]) : '';
       if (s.phase === 'go') Party.vibrate(60);
       if (s.phase === 'early') Party.vibrate([40, 40, 40]);
     });
